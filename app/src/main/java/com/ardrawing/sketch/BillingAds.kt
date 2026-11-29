@@ -21,6 +21,8 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
@@ -56,9 +58,25 @@ class BillingAdsManager(
 ) : PurchasesUpdatedListener {
 
     companion object {
-        const val APP_OPEN_AD_ID = "ca-app-pub-3832772126171491/6927651138"
-        const val REWARDED_INTERSTITIAL_AD_ID = "ca-app-pub-3832772126171491/7909560314"
-        const val BANNER_AD_ID = "ca-app-pub-3832772126171491/3106544360"
+        // Set to false when ready to switch back to real production AdMob ads
+        const val USE_TEST_ADS = true
+
+        // Production AdMob Ad Unit IDs (preserved)
+        const val PROD_APP_OPEN_AD_ID = "ca-app-pub-3832772126171491/6927651138"
+        const val PROD_REWARDED_INTERSTITIAL_AD_ID = "ca-app-pub-3832772126171491/7909560314"
+        const val PROD_BANNER_AD_ID = "ca-app-pub-3832772126171491/3106544360"
+
+        // Google Official AdMob Test Ad Unit IDs (temporary for testing)
+        const val TEST_APP_OPEN_AD_ID = "ca-app-pub-3940256099942544/9257395921"
+        const val TEST_REWARDED_INTERSTITIAL_AD_ID = "ca-app-pub-3940256099942544/5354046379"
+        const val TEST_BANNER_AD_ID = "ca-app-pub-3940256099942544/9214589741"
+
+        val APP_OPEN_AD_ID: String
+            get() = if (USE_TEST_ADS) TEST_APP_OPEN_AD_ID else PROD_APP_OPEN_AD_ID
+        val REWARDED_INTERSTITIAL_AD_ID: String
+            get() = if (USE_TEST_ADS) TEST_REWARDED_INTERSTITIAL_AD_ID else PROD_REWARDED_INTERSTITIAL_AD_ID
+        val BANNER_AD_ID: String
+            get() = if (USE_TEST_ADS) TEST_BANNER_AD_ID else PROD_BANNER_AD_ID
 
         private const val APP_OPEN_EXPIRY_MS = 4L * 60L * 60L * 1000L
         private const val APP_OPEN_RESUME_COOLDOWN_MS = 90_000L
@@ -66,24 +84,41 @@ class BillingAdsManager(
         val PACKS = listOf(
             StorePack("coins_10", "Pocket Change", 10, "$0.10"),
             StorePack("coins_50", "Coin Pouch", 50, "$0.51"),
-            StorePack("coins_100", "Starter Pack", 100, "$1.01"),
-            StorePack("coins_200", "Bronze Vault", 200, "$2.01"),
-            StorePack("coins_300", "Artist Bundle", 300, "$3.01"),
-            StorePack("coins_400", "Sketch Chest", 400, "$4.01"),
-            StorePack("coins_500", "Silver Stash", 500, "$5.01"),
-            StorePack("coins_600", "Studio Supply", 600, "$6.01"),
-            StorePack("coins_700", "Canvas Reserve", 700, "$7.01"),
-            StorePack("coins_800", "Brush Cache", 800, "$8.01"),
-            StorePack("coins_900", "Palette Fortress", 900, "$9.01"),
-            StorePack("coins_1000", "Gold Reserve", 1000, "$10.01"),
-            StorePack("coins_1500", "Pro Vault", 1500, "$15.01"),
-            StorePack("coins_2000", "Master Treasury", 2000, "$20.01"),
-            StorePack("coins_2500", "Royal Safe", 2500, "$25.01"),
-            StorePack("coins_3000", "Diamond Box", 3000, "$30.01"),
-            StorePack("coins_4000", "Titan Coffer", 4000, "$40.01"),
-            StorePack("coins_5000", "Gallery Vault", 5000, "$50.20"),
+            StorePack("coins_100", "Starter Pack", 100, "$1.00"),
+            StorePack("coins_101", "Starter Plus", 101, "$1.01"),
+            StorePack("coins_200", "Bronze Vault", 200, "$2.00"),
+            StorePack("coins_202", "Bronze Plus", 202, "$2.02"),
+            StorePack("coins_300", "Artist Bundle", 300, "$3.00"),
+            StorePack("coins_301", "Artist Plus", 301, "$3.01"),
+            StorePack("coins_400", "Sketch Chest", 400, "$4.00"),
+            StorePack("coins_401", "Sketch Plus", 401, "$4.01"),
+            StorePack("coins_500", "Silver Stash", 500, "$5.00"),
+            StorePack("coins_501", "Silver Plus", 501, "$5.01"),
+            StorePack("coins_600", "Studio Supply", 600, "$6.00"),
+            StorePack("coins_601", "Studio Plus", 601, "$6.01"),
+            StorePack("coins_700", "Canvas Reserve", 700, "$7.00"),
+            StorePack("coins_701", "Canvas Plus", 701, "$7.01"),
+            StorePack("coins_800", "Brush Cache", 800, "$8.00"),
+            StorePack("coins_801", "Brush Plus", 801, "$8.01"),
+            StorePack("coins_900", "Palette Fortress", 900, "$9.00"),
+            StorePack("coins_901", "Palette Plus", 901, "$9.01"),
+            StorePack("coins_1000", "Gold Reserve", 1000, "$10.00"),
+            StorePack("coins_1001", "Gold Plus", 1001, "$10.01"),
+            StorePack("coins_1500", "Pro Vault", 1500, "$15.00"),
+            StorePack("coins_1501", "Pro Plus", 1501, "$15.01"),
+            StorePack("coins_2000", "Master Treasury", 2000, "$20.00"),
+            StorePack("coins_2001", "Master Plus", 2001, "$20.01"),
+            StorePack("coins_2500", "Royal Safe", 2500, "$25.00"),
+            StorePack("coins_2501", "Royal Plus", 2501, "$25.01"),
+            StorePack("coins_3000", "Diamond Box", 3000, "$30.00"),
+            StorePack("coins_3001", "Diamond Plus", 3001, "$30.01"),
+            StorePack("coins_4000", "Titan Coffer", 4000, "$40.00"),
+            StorePack("coins_4001", "Titan Plus", 4001, "$40.01"),
+            StorePack("coins_5000", "Gallery Vault", 5000, "$50.00"),
+            StorePack("coins_5020", "Gallery Plus", 5020, "$50.20"),
             StorePack("coins_7500", "Imperial Chest", 7500, "$74.99"),
             StorePack("coins_10000", "Ultimate Horde", 10000, "$99.99"),
+            StorePack("coins_20000", "Grand Sovereign", 20000, "$199.99"),
             StorePack("remove_ads", "Permanent Ad-Free", 0, "$499.99", isRemoveAds = true)
         )
 
@@ -154,7 +189,12 @@ class BillingAdsManager(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var billingClient: BillingClient? = null
-    private val productMap = HashMap<String, ProductDetails>()
+    private val productMap = ConcurrentHashMap<String, ProductDetails>()
+
+    fun displayPrice(pack: StorePack): String {
+        val pd = productMap[pack.productId]
+        return pd?.oneTimePurchaseOfferDetails?.formattedPrice ?: pack.priceLabel
+    }
 
     fun init() {
         try {
@@ -476,24 +516,37 @@ class BillingAdsManager(
                         queryProducts(); restorePurchases()
                     }
                 }
-                override fun onBillingServiceDisconnected() {}
+                override fun onBillingServiceDisconnected() {
+                    mainHandler.postDelayed({ connectBilling() }, 5_000L)
+                }
             })
         } catch (_: Throwable) {}
     }
 
     private fun queryProducts() {
         val client = billingClient ?: return
-        val products = PACKS.map {
-            QueryProductDetailsParams.Product.newBuilder()
-                .setProductId(it.productId)
-                .setProductType(BillingClient.ProductType.INAPP)
-                .build()
-        }
-        val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
-        client.queryProductDetailsAsync(params) { res, result ->
-            if (res.responseCode == BillingClient.BillingResponseCode.OK) {
-                productMap.clear()
-                result.productDetailsList.forEach { productMap[it.productId] = it }
+        if (!client.isReady) return
+        val batches = PACKS.chunked(20)
+        val remaining = AtomicInteger(batches.size)
+        val loadedAny = AtomicInteger(0)
+        batches.forEach { batch ->
+            val products = batch.map {
+                QueryProductDetailsParams.Product.newBuilder()
+                    .setProductId(it.productId)
+                    .setProductType(BillingClient.ProductType.INAPP)
+                    .build()
+            }
+            val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
+            client.queryProductDetailsAsync(params) { res, result ->
+                if (res.responseCode == BillingClient.BillingResponseCode.OK) {
+                    result.productDetailsList.forEach {
+                        productMap[it.productId] = it
+                        loadedAny.incrementAndGet()
+                    }
+                }
+                if (remaining.decrementAndGet() == 0 && loadedAny.get() > 0) {
+                    onCoinsOrAdsChanged()
+                }
             }
         }
     }
@@ -510,6 +563,7 @@ class BillingAdsManager(
         val client = billingClient
         val pd = productMap[pack.productId]
         if (client == null || !client.isReady || pd == null) {
+            if (client == null || !client.isReady) connectBilling() else queryProducts()
             onMessage(L.t("play_pending"))
             return
         }

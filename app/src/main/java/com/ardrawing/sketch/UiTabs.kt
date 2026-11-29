@@ -1368,7 +1368,7 @@ object UiTabs {
                     }
                     val badgeText = when (pack.coins) {
                         500 -> L.t("pass_badge_popular")
-                        10000 -> L.t("pass_badge_best")
+                        20000 -> L.t("pass_badge_best")
                         else -> null
                     }
                     val card = LinearLayout(act).apply {
@@ -1428,7 +1428,7 @@ object UiTabs {
                             setPadding(0, dp(2), 0, dp(10))
                         })
                         val buyBtn = TextView(act).apply {
-                            text = pack.priceLabel
+                            text = billingAds.displayPrice(pack)
                             fontFeatureSettings = "tnum"
                             textSize = 14f
                             UiTheme.applyDisplayFont(this, bold = true)
@@ -1440,7 +1440,11 @@ object UiTabs {
                         }
                         addView(buyBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(42)))
                     }
-                    row?.addView(card, LinearLayout.LayoutParams(cardW, WRAP_CONTENT).apply { if (idx % 2 == 0) marginEnd = dp(12) })
+                    val isSoloLast = idx == coinPacks.lastIndex && idx % 2 == 0
+                    val lp = LinearLayout.LayoutParams(if (isSoloLast) MATCH_PARENT else cardW, WRAP_CONTENT).apply {
+                        if (!isSoloLast && idx % 2 == 0) marginEnd = dp(12)
+                    }
+                    row?.addView(card, lp)
                 }
             } else {
                 content.addView(
@@ -1602,7 +1606,7 @@ object UiTabs {
                         UiTheme.studioGradientAction(
                             act = act,
                             icon = StudioIcons.Type.CROWN,
-                            label = "${adPack.priceLabel} — ${L.t("unlock_forever")}",
+                            label = "${billingAds.displayPrice(adPack)} — ${L.t("unlock_forever")}",
                             hex1 = "#FDE047",
                             hex2 = "#F59E0B",
                             rDp = 16,
