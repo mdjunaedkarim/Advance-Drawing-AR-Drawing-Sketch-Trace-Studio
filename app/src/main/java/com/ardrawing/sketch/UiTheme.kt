@@ -1,6 +1,8 @@
 package com.ardrawing.sketch
 
 import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -11,6 +13,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -21,9 +25,11 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.res.ResourcesCompat
 
 object UiTheme {
@@ -548,5 +554,106 @@ object UiTheme {
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             )
         }
+    }
+
+    private val toastHandler = Handler(Looper.getMainLooper())
+    private var activeToastView: View? = null
+    private var activeToastHideRunnable: Runnable? = null
+
+    fun showAppToast(
+        act: Activity,
+        message: String,
+        longDuration: Boolean = false,
+        anchorDialog: Dialog? = null
+    ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            toastHandler.post { showAppToast(act, message, longDuration, anchorDialog) }
+            return
+        }
+        if (act.isFinishing || act.isDestroyed) return
+        val host = (anchorDialog?.takeIf { it.isShowing }?.window?.decorView as? ViewGroup)
+            ?: (act.window?.decorView as? ViewGroup)
+        if (host == null) {
+            try {
+                Toast.makeText(act, message, if (longDuration) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {}
+            return
+        }
+
+        activeToastHideRunnable?.let { toastHandler.removeCallbacks(it) }
+        activeToastView?.let { prev ->
+            try { (prev.parent as? ViewGroup)?.removeView(prev) } catch (_: Throwable) {}
+        }
+
+        val pill = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = false
+            isFocusable = false
+            background = premiumSurface(act, surface, 24, stroke, 1)
+            elevation = dp(act, 12).toFloat()
+            setPadding(dp(act, 12), dp(act, 9), dp(act, 16), dp(act, 9))
+
+            val logoWrap = FrameLayout(act).apply {
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) {
+                        o.setRoundRect(0, 0, v.width, v.height, dp(act, 7).toFloat())
+                    }
+                }
+                addView(
+                    ImageView(act).apply {
+                        setImageResource(R.drawable.app_logo)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                    },
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                )
+            }
+            addView(logoWrap, LinearLayout.LayoutParams(dp(act, 26), dp(act, 26)).apply { marginEnd = dp(act, 10) })
+
+            addView(TextView(act).apply {
+                text = message
+                textSize = 13.5f
+                applyUiFont(this, bold = true)
+                setTextColor(textMain)
+                maxLines = 3
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
+
+        val lp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            leftMargin = dp(act, 24)
+            rightMargin = dp(act, 24)
+            bottomMargin = dp(act, 138)
+        }
+        host.addView(pill, lp)
+        activeToastView = pill
+
+        pill.alpha = 0f
+        pill.translationY = dp(act, 14).toFloat()
+        pill.scaleX = 0.94f
+        pill.scaleY = 0.94f
+        pill.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(190L)
+            .setInterpolator(DecelerateInterpolator(2f))
+            .start()
+
+        val hideRun = Runnable {
+            if (activeToastView !== pill) return@Runnable
+            pill.animate()
+                .alpha(0f)
+                .translationY(dp(act, 10).toFloat())
+                .setDuration(180L)
+                .withEndAction {
+                    try { (pill.parent as? ViewGroup)?.removeView(pill) } catch (_: Throwable) {}
+                    if (activeToastView === pill) activeToastView = null
+                }
+                .start()
+        }
+        activeToastHideRunnable = hideRun
+        toastHandler.postDelayed(hideRun, if (longDuration) 3500L else 2200L)
     }
 }

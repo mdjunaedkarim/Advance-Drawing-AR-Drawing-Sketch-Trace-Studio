@@ -241,7 +241,7 @@ object PrivacyPolicyContent {
         ) {
             val cm = act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Privacy Policy", buildPlainText(isBn)))
-            Toast.makeText(act, L.t("policy_copied"), Toast.LENGTH_SHORT).show()
+            UiTheme.showAppToast(act, L.t("policy_copied"))
         }
         val mailBtn = UiTheme.studioGradientAction(
             act = act,

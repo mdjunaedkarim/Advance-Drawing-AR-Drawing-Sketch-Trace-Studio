@@ -191,7 +191,9 @@ object L {
         "adblock_checking" to "Verifying...",
         "adblock_still_active" to "Ad blocker / Private DNS is still active. Please turn it off to enter the app.",
         "adblock_cleared" to "Verified! Ad blocker disabled. Welcome back.",
-        "adblock_go_adfree" to "Remove Ads Forever — {p}"
+        "adblock_go_adfree" to "Remove Ads Forever — {p}",
+        "adfree_timer_active_title" to "Ad-Free Mode Active",
+        "adfree_timer_active_sub" to "All ads are paused while your timer runs"
     )
 
     private val extraBn = mapOf(
@@ -309,7 +311,9 @@ object L {
         "adblock_checking" to "ভেরিফাই করা হচ্ছে...",
         "adblock_still_active" to "অ্যাড ব্লকার বা Private DNS এখনো চালু আছে। এটি বন্ধ না করলে অ্যাপে ঢোকা যাবে না।",
         "adblock_cleared" to "ভেরিফাই সম্পন্ন! অ্যাড ব্লকার বন্ধ হয়েছে।",
-        "adblock_go_adfree" to "আজীবন অ্যাড ফ্রি কিনুন — {p}"
+        "adblock_go_adfree" to "আজীবন অ্যাড ফ্রি কিনুন — {p}",
+        "adfree_timer_active_title" to "অ্যাড-ফ্রি সময় চালু আছে",
+        "adfree_timer_active_sub" to "টাইমার শেষ না হওয়া পর্যন্ত কোনো অ্যাড আসবে না"
     )
 
     fun t(key: String): String {

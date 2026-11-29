@@ -43,7 +43,7 @@ object UiTabs {
 
     var selectedCat: Samples.Cat = Samples.Cat.ALL
     val selectedFiles = HashSet<String>()
-    private var storeCoinsTab = true
+    var storeCoinsTab = true
     var homeShuffleSeed: Long = System.currentTimeMillis()
 
     private fun catIcon(cat: Samples.Cat): StudioIcons.Type = when (cat) {
@@ -279,10 +279,10 @@ object UiTabs {
                     if (local != null) {
                         Samples.loadFull(act, local)?.let(onSampleClick)
                     } else {
-                        Toast.makeText(act, L.t("saving_image"), Toast.LENGTH_SHORT).show()
+                        UiTheme.showAppToast(act, L.t("saving_image"))
                         SketchSearchRepository.loadFullForEditor(act, item) { bmp ->
                             if (bmp != null) onSampleClick(bmp)
-                            else Toast.makeText(act, L.t("no_sketches_found"), Toast.LENGTH_SHORT).show()
+                            else UiTheme.showAppToast(act, L.t("no_sketches_found"))
                         }
                     }
                 }
@@ -668,13 +668,13 @@ object UiTabs {
                 Samples.loadFull(act, item.localSample)?.let(onSampleClick)
                 return
             }
-            Toast.makeText(act, L.t("saving_image"), Toast.LENGTH_SHORT).show()
+            UiTheme.showAppToast(act, L.t("saving_image"))
             SketchSearchRepository.loadTopicFullForEditor(act, item) { bmp ->
                 if (act.isFinishing || act.isDestroyed) return@loadTopicFullForEditor
                 if (bmp != null) {
                     onSampleClick(bmp)
                 } else {
-                    Toast.makeText(act, L.t("no_sketches_found"), Toast.LENGTH_SHORT).show()
+                    UiTheme.showAppToast(act, L.t("no_sketches_found"))
                 }
             }
         }
@@ -1043,7 +1043,7 @@ object UiTabs {
             textSizeSp = 14f
         ) {
             val chosen = files.filter { selectedFiles.contains(it.name) }
-            if (chosen.isEmpty()) Toast.makeText(act, L.t("select_items"), Toast.LENGTH_SHORT).show()
+            if (chosen.isEmpty()) UiTheme.showAppToast(act, L.t("select_items"))
             else onExportZip(chosen)
         }
         topBtns.addView(impBtn, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
@@ -1199,11 +1199,16 @@ object UiTabs {
         return col
     }
 
-    private fun formatRemainingTime(millis: Long): String {
-        val totalMin = ((millis + 59_999L) / 60_000L).coerceAtLeast(1L)
-        val hrs = totalMin / 60L
-        val mins = totalMin % 60L
-        return if (hrs > 0) "${hrs}h ${mins}m" else "${mins}m"
+    fun formatAdFreeCountdown(millis: Long): String {
+        val totalSec = ((millis + 999L) / 1000L).coerceAtLeast(0L)
+        val hrs = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hrs > 0L) {
+            String.format(java.util.Locale.US, "%02d:%02d:%02d", hrs, mins, secs)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+        }
     }
 
     fun buildStore(act: Activity, billingAds: BillingAdsManager): View {
@@ -1243,26 +1248,65 @@ object UiTabs {
         heroCard.addView(heroLeft, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
         val remMillis = billingAds.remainingAdFreeMillis()
+        val isTimedActive = !billingAds.permanentAdsRemoved && remMillis > 0L
         val (statusIcon, statusText, statusBgColor) = when {
             billingAds.permanentAdsRemoved -> Triple(StudioIcons.Type.CROWN, L.t("adfree_status_perm"), Color.parseColor("#10B981"))
-            remMillis > 0L -> Triple(StudioIcons.Type.TIMER, formatRemainingTime(remMillis), Color.parseColor("#F59E0B"))
+            isTimedActive -> Triple(StudioIcons.Type.TIMER, formatAdFreeCountdown(remMillis), Color.parseColor("#F59E0B"))
             else -> Triple(StudioIcons.Type.SHIELD, L.t("adfree_status_none"), Color.parseColor("#33FFFFFF"))
         }
-        val statusTextColor = if (remMillis > 0L && !billingAds.permanentAdsRemoved) Color.parseColor("#1E1B4B") else Color.WHITE
-        val statusPill = StudioIcons.iconPill(
-            context = act,
-            iconType = statusIcon,
-            label = statusText,
-            textColor = statusTextColor,
-            iconColor = statusTextColor,
-            iconSizeDp = 13,
-            textSizeSp = 11f
-        ).apply {
+        val statusTextColor = if (isTimedActive) Color.parseColor("#1E1B4B") else Color.WHITE
+        var heroTimerTv: TextView? = null
+        var bannerTimerTv: TextView? = null
+        val statusPill = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = UiTheme.round(act, statusBgColor, 14)
             setPadding(dp(10), dp(6), dp(10), dp(6))
+            addView(
+                StudioIcons.imageView(act, statusIcon, 13, statusTextColor),
+                LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(5) }
+            )
+            val tv = TextView(act).apply {
+                text = statusText
+                fontFeatureSettings = "tnum"
+                textSize = 11.5f
+                UiTheme.applyDisplayFont(this, bold = true)
+                setTextColor(statusTextColor)
+                maxLines = 1
+            }
+            if (isTimedActive) heroTimerTv = tv
+            addView(tv)
         }
         heroCard.addView(statusPill)
         rootCol.addView(heroCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
+
+        if (isTimedActive) {
+            val timerHandler = Handler(Looper.getMainLooper())
+            val tickRunnable = object : Runnable {
+                override fun run() {
+                    if (act.isFinishing || act.isDestroyed || billingAds.permanentAdsRemoved) return
+                    val rem = billingAds.remainingAdFreeMillis()
+                    if (rem > 0L) {
+                        val txt = formatAdFreeCountdown(rem)
+                        heroTimerTv?.text = txt
+                        bannerTimerTv?.text = txt
+                        timerHandler.postDelayed(this, 1000L)
+                    } else {
+                        heroTimerTv?.text = L.t("adfree_status_none")
+                        bannerTimerTv?.text = "00:00"
+                    }
+                }
+            }
+            rootCol.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    timerHandler.removeCallbacks(tickRunnable)
+                    timerHandler.postDelayed(tickRunnable, 1000L)
+                }
+                override fun onViewDetachedFromWindow(v: View) {
+                    timerHandler.removeCallbacks(tickRunnable)
+                }
+            })
+        }
 
         // Segmented Pill Switcher
         val toggleBar = LinearLayout(act).apply {
@@ -1447,6 +1491,55 @@ object UiTabs {
                     row?.addView(card, lp)
                 }
             } else {
+                bannerTimerTv = null
+                val activeRem = billingAds.remainingAdFreeMillis()
+                if (!billingAds.permanentAdsRemoved && activeRem > 0L) {
+                    val activeCard = LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = UiTheme.premiumGrad(act, "#059669", "#0D9488", 20, Color.parseColor("#44FFFFFF"))
+                        UiTheme.applyColoredShadow(this, Color.parseColor("#059669"), 7)
+                        setPadding(dp(14), dp(13), dp(14), dp(13))
+
+                        val iconWell = FrameLayout(act).apply {
+                            background = UiTheme.round(act, Color.parseColor("#2EFFFFFF"), 14)
+                            addView(
+                                StudioIcons.imageView(act, StudioIcons.Type.TIMER, 22, Color.WHITE),
+                                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+                            )
+                        }
+                        addView(iconWell, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
+
+                        val infoCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+                        infoCol.addView(TextView(act).apply {
+                            text = L.t("adfree_timer_active_title")
+                            textSize = 14.5f
+                            UiTheme.applyDisplayFont(this, bold = true)
+                            setTextColor(Color.WHITE)
+                        })
+                        infoCol.addView(TextView(act).apply {
+                            text = L.t("adfree_timer_active_sub")
+                            textSize = 11.5f
+                            UiTheme.applyUiFont(this)
+                            setTextColor(Color.parseColor("#CCFBF1"))
+                        })
+                        addView(infoCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
+
+                        val cdTv = TextView(act).apply {
+                            text = formatAdFreeCountdown(activeRem)
+                            fontFeatureSettings = "tnum"
+                            textSize = 16f
+                            UiTheme.applyDisplayFont(this, bold = true)
+                            setTextColor(Color.parseColor("#064E3B"))
+                            background = UiTheme.round(act, Color.parseColor("#FDE047"), 12)
+                            setPadding(dp(12), dp(7), dp(12), dp(7))
+                        }
+                        bannerTimerTv = cdTv
+                        addView(cdTv)
+                    }
+                    content.addView(activeCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
+                }
+
                 content.addView(
                     UiTheme.sectionHeader(
                         act = act,
@@ -1739,7 +1832,7 @@ object UiTabs {
             try {
                 (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                     ?.setPrimaryClip(ClipData.newPlainText("Link", url))
-                Toast.makeText(act, L.t("link_copied"), Toast.LENGTH_SHORT).show()
+                UiTheme.showAppToast(act, L.t("link_copied"))
                 act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, L.t("share_text"))

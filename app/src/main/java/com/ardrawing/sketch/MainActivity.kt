@@ -149,6 +149,8 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var isAdBlockerLocked = false
     private var lastAdBlockerStatus: AdBlockerStatus? = null
+    private var adFreeTopTimerTv: TextView? = null
+    private var adFreeTimerRunnable: Runnable? = null
 
     private fun safeTop(): Int = maxOf(insetTop, dp(16))
     private fun safeBottom(): Int = maxOf(insetBottom, dp(10))
@@ -172,7 +174,7 @@ class MainActivity : ComponentActivity() {
         if (ok && uri != null) handlePickedUri(uri)
     }
     private val cameraPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) Toast.makeText(this, L.t("camera_denied"), Toast.LENGTH_LONG).show()
+        if (!ok) showAppToast(L.t("camera_denied"), true)
         else if (openCameraAfterPermission) { openCameraAfterPermission = false; launchTakePhoto() }
         else showFlow(Flow.CAMERA)
     }
@@ -182,7 +184,7 @@ class MainActivity : ComponentActivity() {
             pickGalleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } catch (_: Throwable) {
             openLightboxAfterPick = false
-            Toast.makeText(this, L.t("image_failed"), Toast.LENGTH_SHORT).show()
+            showAppToast(L.t("image_failed"), false)
         }
     }
 
@@ -206,7 +208,7 @@ class MainActivity : ComponentActivity() {
                     if (flow == Flow.MAIN) renderMain()
                 }
             },
-            onMessage = { msg -> runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
+            onMessage = { msg -> runOnUiThread { showAppToast(msg, true) } }
         )
         try { billingAds.init() } catch (_: Throwable) {}
 
@@ -518,23 +520,49 @@ class MainActivity : ComponentActivity() {
         }
         topBar.addView(titleStack, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
 
-        if (billingAds.adsRemoved) {
+        stopAdFreeTimer()
+        if (billingAds.permanentAdsRemoved) {
             val shieldPill = StudioIcons.iconPill(
                 context = this,
-                iconType = if (billingAds.permanentAdsRemoved) StudioIcons.Type.CROWN else StudioIcons.Type.SHIELD,
-                label = if (billingAds.permanentAdsRemoved) "VIP" else "PRO",
+                iconType = StudioIcons.Type.CROWN,
+                label = "VIP",
                 textColor = Color.WHITE,
                 iconColor = Color.WHITE,
                 iconSizeDp = 12,
                 textSizeSp = 10.5f,
-                filled = billingAds.permanentAdsRemoved
+                filled = true
             ).apply {
                 background = UiTheme.premiumGrad(this@MainActivity, "#10B981", "#059669", 12)
                 UiTheme.applyColoredShadow(this, Color.parseColor("#10B981"), 5)
                 setPadding(dp(9), dp(4), dp(9), dp(4))
-                UiTheme.bounce(this) { currentTab = Tab.STORE; renderMain() }
+                UiTheme.bounce(this) { UiTabs.storeCoinsTab = false; currentTab = Tab.STORE; renderMain() }
             }
             topBar.addView(shieldPill, LinearLayout.LayoutParams(WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) })
+        } else if (billingAds.remainingAdFreeMillis() > 0L) {
+            val timerPill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiTheme.premiumGrad(this@MainActivity, "#10B981", "#059669", 12)
+                UiTheme.applyColoredShadow(this, Color.parseColor("#10B981"), 5)
+                setPadding(dp(9), dp(4), dp(9), dp(4))
+                addView(
+                    StudioIcons.imageView(this@MainActivity, StudioIcons.Type.TIMER, 13, Color.WHITE),
+                    LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(4) }
+                )
+                val tv = TextView(this@MainActivity).apply {
+                    text = UiTabs.formatAdFreeCountdown(billingAds.remainingAdFreeMillis())
+                    fontFeatureSettings = "tnum"
+                    textSize = 11.5f
+                    UiTheme.applyDisplayFont(this, bold = true)
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                }
+                adFreeTopTimerTv = tv
+                addView(tv)
+                UiTheme.bounce(this) { UiTabs.storeCoinsTab = false; currentTab = Tab.STORE; renderMain() }
+            }
+            topBar.addView(timerPill, LinearLayout.LayoutParams(WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) })
+            adFreeTopTimerTv?.let { startAdFreeTimer(it) }
         }
 
         val coinWalletPill = StudioIcons.iconPill(
@@ -1031,12 +1059,12 @@ class MainActivity : ComponentActivity() {
                         Samples.loadFull(this@MainActivity, local)?.let { openEditorWithBitmap(it) }
                     } else {
                         loadingClick = true
-                        Toast.makeText(this@MainActivity, L.t("saving_image"), Toast.LENGTH_SHORT).show()
+                        showAppToast(L.t("saving_image"), false)
                         SketchSearchRepository.loadFullForEditor(this@MainActivity, item) { bmp ->
                             loadingClick = false
                             if (isFinishing || isDestroyed) return@loadFullForEditor
                             if (bmp != null) openEditorWithBitmap(bmp)
-                            else Toast.makeText(this@MainActivity, L.t("no_sketches_found"), Toast.LENGTH_SHORT).show()
+                            else showAppToast(L.t("no_sketches_found"), false)
                         }
                     }
                 }
@@ -1413,7 +1441,7 @@ class MainActivity : ComponentActivity() {
     private fun saveOnlineImageAndDraw(fullUrl: String, thumbUrl: String) {
         if (isDownloadingOnlineImage) return
         isDownloadingOnlineImage = true
-        runOnUiThread { Toast.makeText(this, L.t("saving_image"), Toast.LENGTH_SHORT).show() }
+        runOnUiThread { showAppToast(L.t("saving_image"), false) }
         ioExecutor.execute {
             try {
                 val bmp = decodeRemoteImage(fullUrl) ?: decodeRemoteImage(thumbUrl)
@@ -1433,7 +1461,7 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show()
+                        if (!isFinishing && !isDestroyed) showAppToast(L.t("import_fail"), false)
                     }
                 }
             } finally {
@@ -1553,7 +1581,7 @@ class MainActivity : ComponentActivity() {
                     try {
                         pickAnyFileLauncher.launch("*/*")
                     } catch (_: Throwable) {
-                        Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show()
+                        showAppToast(L.t("import_fail"), false)
                     }
                 }
             },
@@ -1588,7 +1616,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton(L.t("import_photo")) { _, _ ->
                 val urlStr = inp.text.toString().trim()
                 if (urlStr.startsWith("http")) downloadFromLink(urlStr)
-                else Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show()
+                else showAppToast(L.t("import_fail"), false)
             }.setNegativeButton(L.t("cancel"), null).show()
     }
 
@@ -1598,8 +1626,8 @@ class MainActivity : ComponentActivity() {
                 val conn = URL(urlStr).openConnection() as HttpURLConnection
                 conn.connectTimeout = 10000; conn.readTimeout = 15000
                 conn.inputStream.use { importStream(it, urlStr.lowercase().contains(".zip")) }
-                runOnUiThread { Toast.makeText(this, L.t("import_ok"), Toast.LENGTH_SHORT).show(); if (flow == Flow.MAIN) renderMain() }
-            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_LONG).show() } }
+                runOnUiThread { showAppToast(L.t("import_ok"), false); if (flow == Flow.MAIN) renderMain() }
+            } catch (_: Exception) { runOnUiThread { showAppToast(L.t("import_fail"), true) } }
         }
     }
 
@@ -1608,8 +1636,8 @@ class MainActivity : ComponentActivity() {
             try {
                 val isZip = (contentResolver.getType(uri)?.lowercase()?.contains("zip") == true) || uri.toString().lowercase().endsWith(".zip")
                 contentResolver.openInputStream(uri)?.use { importStream(it, isZip) }
-                runOnUiThread { Toast.makeText(this, L.t("import_ok"), Toast.LENGTH_SHORT).show(); if (flow == Flow.MAIN) renderMain() }
-            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_LONG).show() } }
+                runOnUiThread { showAppToast(L.t("import_ok"), false); if (flow == Flow.MAIN) renderMain() }
+            } catch (_: Exception) { runOnUiThread { showAppToast(L.t("import_fail"), true) } }
         }
     }
 
@@ -1650,14 +1678,14 @@ class MainActivity : ComponentActivity() {
                 val shareUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", cacheZip)
                 runOnUiThread {
                     UiTabs.selectedFiles.clear(); renderMain()
-                    Toast.makeText(this, L.t("export_ok"), Toast.LENGTH_LONG).show()
+                    showAppToast(L.t("export_ok"), true)
                     try {
                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                             type = "application/zip"; putExtra(Intent.EXTRA_STREAM, shareUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }, L.t("export_zip")))
                     } catch (_: Throwable) {}
                 }
-            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show() } }
+            } catch (_: Exception) { runOnUiThread { showAppToast(L.t("import_fail"), false) } }
         }
     }
 
@@ -1906,9 +1934,9 @@ class MainActivity : ComponentActivity() {
             val active = if (bgRemoved && cutoutBitmap != null) cutoutBitmap else originalBitmap
             if (active != null) {
                 saveToGallery(active, L.t("art_prefix"))
-                Toast.makeText(this, L.t("import_ok"), Toast.LENGTH_SHORT).show()
+                showAppToast(L.t("import_ok"), false)
             } else {
-                Toast.makeText(this, L.t("need_image"), Toast.LENGTH_SHORT).show()
+                showAppToast(L.t("need_image"), false)
             }
         }
         topRow.addView(saveGalleryBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
@@ -2370,7 +2398,7 @@ class MainActivity : ComponentActivity() {
             c1 = "#10B981",
             c2 = "#059669"
         ) {
-            if (originalBitmap == null) Toast.makeText(this, L.t("need_image"), Toast.LENGTH_SHORT).show()
+            if (originalBitmap == null) showAppToast(L.t("need_image"), false)
             else if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 brightnessPercent = brightnessPercent.coerceIn(10, 100)
                 showFlow(Flow.CAMERA)
@@ -2779,7 +2807,7 @@ class MainActivity : ComponentActivity() {
                     )
                 )
                 wrap.background = if (on) UiTheme.round(this, Color.parseColor("#3338BDF8"), 14) else null
-                Toast.makeText(this, overlay.gridModeLabel(), Toast.LENGTH_SHORT).show()
+                showAppToast(overlay.gridModeLabel(), false)
             },
             LinearLayout.LayoutParams(dp(44), dp(44))
         )
@@ -3159,7 +3187,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                     }
-                } catch (_: Exception) { Toast.makeText(this, L.t("camera_error"), Toast.LENGTH_LONG).show() }
+                } catch (_: Exception) { showAppToast(L.t("camera_error"), true) }
             }, ContextCompat.getMainExecutor(this))
         }
     }
@@ -3178,7 +3206,7 @@ class MainActivity : ComponentActivity() {
             pendingCameraUri = uri
             takePhotoLauncher.launch(uri)
         } catch (_: Throwable) {
-            Toast.makeText(this, L.t("camera_error"), Toast.LENGTH_LONG).show()
+            showAppToast(L.t("camera_error"), true)
         }
     }
 
@@ -3202,7 +3230,7 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Exception) {
             openLightboxAfterPick = false
-            Toast.makeText(this, L.t("image_failed"), Toast.LENGTH_LONG).show()
+            showAppToast(L.t("image_failed"), true)
         }
     }
 
@@ -3229,6 +3257,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dp(v: Int): Int = UiTheme.dp(this, v)
+
+    private fun showAppToast(msg: String, long: Boolean = false) {
+        UiTheme.showAppToast(this, msg, long, adBlockerDialog)
+    }
 
     private fun checkAdBlockerIfNeeded(force: Boolean, manualButton: TextView? = null) {
         if (isFinishing || isDestroyed) return
@@ -3273,7 +3305,7 @@ class MainActivity : ComponentActivity() {
                     isAdBlockerLocked = true
                     lastAdBlockerStatus = status
                     if (manualButton != null) {
-                        Toast.makeText(this, L.t("adblock_still_active"), Toast.LENGTH_SHORT).show()
+                        showAppToast(L.t("adblock_still_active"), false)
                     }
                     showAdBlockerDialog(status)
                 } else {
@@ -3282,7 +3314,7 @@ class MainActivity : ComponentActivity() {
                     lastAdBlockerStatus = null
                     dismissAdBlockerDialog()
                     if (wasLocked || manualButton != null) {
-                        Toast.makeText(this, L.t("adblock_cleared"), Toast.LENGTH_SHORT).show()
+                        showAppToast(L.t("adblock_cleared"), false)
                         billingAds.loadAppOpen()
                         billingAds.loadRewarded()
                         if (flow == Flow.MAIN) renderMain()
@@ -3336,10 +3368,56 @@ class MainActivity : ComponentActivity() {
         try { current?.dismiss() } catch (_: Throwable) {}
     }
 
+    private fun stopAdFreeTimer() {
+        adFreeTimerRunnable?.let { handler.removeCallbacks(it) }
+        adFreeTimerRunnable = null
+        adFreeTopTimerTv = null
+    }
+
+    private fun startAdFreeTimer(targetTv: TextView) {
+        adFreeTimerRunnable?.let { handler.removeCallbacks(it) }
+        val r = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || !::billingAds.isInitialized || flow != Flow.MAIN) return
+                if (billingAds.permanentAdsRemoved) {
+                    stopAdFreeTimer()
+                    renderMain()
+                    return
+                }
+                val rem = billingAds.remainingAdFreeMillis()
+                if (rem > 0L) {
+                    targetTv.text = UiTabs.formatAdFreeCountdown(rem)
+                    handler.postDelayed(this, 1000L)
+                } else {
+                    stopAdFreeTimer()
+                    billingAds.loadAppOpen()
+                    billingAds.loadRewarded()
+                    renderMain()
+                    checkAdBlockerIfNeeded(force = true)
+                }
+            }
+        }
+        adFreeTimerRunnable = r
+        handler.postDelayed(r, 1000L)
+    }
+
     override fun onResume() {
         super.onResume()
         if (::billingAds.isInitialized) {
             billingAds.resumeBanner()
+            if (flow == Flow.MAIN) {
+                val tv = adFreeTopTimerTv
+                if (tv != null && !billingAds.permanentAdsRemoved) {
+                    val rem = billingAds.remainingAdFreeMillis()
+                    if (rem > 0L) {
+                        tv.text = UiTabs.formatAdFreeCountdown(rem)
+                        startAdFreeTimer(tv)
+                    } else {
+                        stopAdFreeTimer()
+                        renderMain()
+                    }
+                }
+            }
             if (flow != Flow.SPLASH) {
                 if (isAdBlockerLocked || adBlockerDialog?.isShowing == true) {
                     checkAdBlockerIfNeeded(force = true)
@@ -3352,6 +3430,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        adFreeTimerRunnable?.let { handler.removeCallbacks(it) }
+        adFreeTimerRunnable = null
         if (::billingAds.isInitialized) {
             billingAds.pauseBanner()
         }
@@ -3359,6 +3439,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stopAdFreeTimer()
         dismissAdBlockerDialog()
         stopSessionTimer()
         handler.removeCallbacksAndMessages(null)
