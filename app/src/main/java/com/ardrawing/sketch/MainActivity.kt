@@ -175,7 +175,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchPhotoPicker() {
-        pickGalleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        try {
+            pickGalleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (_: Throwable) {
+            openLightboxAfterPick = false
+            Toast.makeText(this, L.t("image_failed"), Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -363,7 +368,7 @@ class MainActivity : ComponentActivity() {
     private fun startSessionTimer(targetTv: TextView) {
         stopSessionTimer()
         sessionSeconds = 0
-        fun fmt(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
+        fun fmt(sec: Int): String = String.format(java.util.Locale.US, "%02d:%02d", sec / 60, sec % 60)
         targetTv.text = fmt(0)
         val r = object : Runnable {
             override fun run() {
@@ -1511,7 +1516,13 @@ class MainActivity : ComponentActivity() {
         })
         card.addView(
             UiTheme.studioGradientAction(this, StudioIcons.Type.FOLDER, L.t("choose_file"), "#3B82F6", "#2563EB", 16) {
-                dismiss { pickAnyFileLauncher.launch("*/*") }
+                dismiss {
+                    try {
+                        pickAnyFileLauncher.launch("*/*")
+                    } catch (_: Throwable) {
+                        Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show()
+                    }
+                }
             },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(52)).apply { bottomMargin = dp(10) }
         )
@@ -1607,9 +1618,11 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     UiTabs.selectedFiles.clear(); renderMain()
                     Toast.makeText(this, L.t("export_ok"), Toast.LENGTH_LONG).show()
-                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                        type = "application/zip"; putExtra(Intent.EXTRA_STREAM, shareUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }, L.t("export_zip")))
+                    try {
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, shareUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }, L.t("export_zip")))
+                    } catch (_: Throwable) {}
                 }
             } catch (_: Exception) { runOnUiThread { Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show() } }
         }
@@ -3126,9 +3139,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchTakePhoto() {
-        val file = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        pendingCameraUri = uri; takePhotoLauncher.launch(uri)
+        try {
+            val file = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            pendingCameraUri = uri
+            takePhotoLauncher.launch(uri)
+        } catch (_: Throwable) {
+            Toast.makeText(this, L.t("camera_error"), Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun handlePickedUri(uri: Uri) {

@@ -1736,12 +1736,15 @@ object UiTabs {
         addSetting(StudioIcons.Type.INFO, L.t("about")) { openPlayStore(act) }
         addSetting(StudioIcons.Type.SHARE, L.t("share_friend")) {
             val url = "https://play.google.com/store/apps/details?id=${act.packageName}"
-            (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Link", url))
-            Toast.makeText(act, L.t("link_copied"), Toast.LENGTH_SHORT).show()
-            act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, L.t("share_text"))
-            }, L.t("share_friend")))
+            try {
+                (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                    ?.setPrimaryClip(ClipData.newPlainText("Link", url))
+                Toast.makeText(act, L.t("link_copied"), Toast.LENGTH_SHORT).show()
+                act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, L.t("share_text"))
+                }, L.t("share_friend")))
+            } catch (_: Throwable) {}
         }
         addSetting(StudioIcons.Type.STAR, L.t("rate_us")) { openPlayStore(act) }
         addSetting(StudioIcons.Type.MAIL, L.t("feedback")) {
@@ -1874,8 +1877,10 @@ object UiTabs {
     private fun openPlayStore(act: Activity) {
         try {
             act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${act.packageName}")))
-        } catch (_: Exception) {
-            act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${act.packageName}")))
+        } catch (_: Throwable) {
+            try {
+                act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${act.packageName}")))
+            } catch (_: Throwable) {}
         }
     }
 }

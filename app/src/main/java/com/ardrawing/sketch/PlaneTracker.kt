@@ -645,25 +645,28 @@ class PlaneTracker {
 
         val trg = arrayOf(pt(rawH, 0.0, 0.0), pt(rawH, w, 0.0), pt(rawH, w, h), pt(rawH, 0.0, h))
 
-        if (snap || smoothPts == null) {
+        val curPts = smoothPts
+        val activePts: Array<Point>
+        if (snap || curPts == null) {
             for (i in 0..3) {
                 filterX[i].reset(trg[i].x)
                 filterY[i].reset(trg[i].y)
             }
             smoothPts = trg
+            activePts = trg
         } else {
             val filtered = Array(4) { i ->
                 Point(filterX[i].filter(trg[i].x, dt), filterY[i].filter(trg[i].y, dt))
             }
-            val cur = smoothPts!!
-            val moveMax = (0..3).maxOf { hypot(filtered[it].x - cur[it].x, filtered[it].y - cur[it].y) }
+            val moveMax = (0..3).maxOf { hypot(filtered[it].x - curPts[it].x, filtered[it].y - curPts[it].y) }
             // Sub-pixel still deadband prevents micro-jitter while keeping fast motion completely fluid
             if (moveMax < 0.35) return
-            for (i in 0..3) cur[i] = filtered[i]
+            for (i in 0..3) curPts[i] = filtered[i]
+            activePts = curPts
         }
 
         val s4 = MatOfPoint2f(Point(0.0, 0.0), Point(w, 0.0), Point(w, h), Point(0.0, h))
-        val d4 = MatOfPoint2f(*smoothPts!!)
+        val d4 = MatOfPoint2f(*activePts)
         val sm = Imgproc.getPerspectiveTransform(s4, d4)
         val d = DoubleArray(9)
         sm.get(0, 0, d)

@@ -249,8 +249,8 @@ class BillingAdsManager(
 
     fun showStartupAd(activity: Activity, onFinished: () -> Unit) {
         if (adsRemoved || pendingStartupShown) { onFinished(); return }
-        if (isAppOpenAvailable()) {
-            val openAd = appOpenAd!!
+        val openAd = if (isAppOpenAvailable()) appOpenAd else null
+        if (openAd != null) {
             pendingStartupShown = true
             pendingStartupCallback = null
             isShowingFullScreenAd = true
