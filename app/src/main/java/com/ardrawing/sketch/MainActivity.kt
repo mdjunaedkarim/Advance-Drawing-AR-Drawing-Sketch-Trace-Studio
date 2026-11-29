@@ -146,6 +146,9 @@ class MainActivity : ComponentActivity() {
     private var lastAdBlockerCheckMs = 0L
     @Volatile
     private var isCheckingAdBlocker = false
+    @Volatile
+    private var isAdBlockerLocked = false
+    private var lastAdBlockerStatus: AdBlockerStatus? = null
 
     private fun safeTop(): Int = maxOf(insetTop, dp(16))
     private fun safeBottom(): Int = maxOf(insetBottom, dp(10))
@@ -193,7 +196,16 @@ class MainActivity : ComponentActivity() {
 
         billingAds = BillingAdsManager(
             context = this,
-            onCoinsOrAdsChanged = { runOnUiThread { if (flow == Flow.MAIN) renderMain() } },
+            onCoinsOrAdsChanged = {
+                runOnUiThread {
+                    if (billingAds.adsRemoved) {
+                        isAdBlockerLocked = false
+                        lastAdBlockerStatus = null
+                        dismissAdBlockerDialog()
+                    }
+                    if (flow == Flow.MAIN) renderMain()
+                }
+            },
             onMessage = { msg -> runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
         )
         try { billingAds.init() } catch (_: Throwable) {}
@@ -211,6 +223,12 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (isAdBlockerLocked && ::billingAds.isInitialized && !billingAds.adsRemoved) {
+                    lastAdBlockerStatus?.let {
+                        if (adBlockerDialog?.isShowing != true) showAdBlockerDialog(it)
+                    } ?: checkAdBlockerIfNeeded(force = true)
+                    return
+                }
                 activePopupDismiss?.let {
                     it.invoke()
                     return
@@ -340,6 +358,16 @@ class MainActivity : ComponentActivity() {
         }
         ViewCompat.requestApplyInsets(root)
 
+        if (::billingAds.isInitialized && !billingAds.adsRemoved) {
+            adCheckExecutor.execute {
+                val preStatus = try { AdBlockerGuard.detect(applicationContext) } catch (_: Throwable) { AdBlockerStatus(false) }
+                if (preStatus.isBlocked && !billingAds.adsRemoved) {
+                    isAdBlockerLocked = true
+                    lastAdBlockerStatus = preStatus
+                }
+            }
+        }
+
         var p = 1
         handler.postDelayed(object : Runnable {
             override fun run() {
@@ -395,10 +423,7 @@ class MainActivity : ComponentActivity() {
         if (flow == Flow.BROWSER && target != Flow.BROWSER) destroyWebView()
         flow = target
         when (target) {
-            Flow.MAIN -> {
-                renderMain()
-                checkAdBlockerIfNeeded(force = false)
-            }
+            Flow.MAIN -> renderMain()
             Flow.LANG -> renderLanguagePage()
             Flow.PRIVACY -> renderPrivacyPage()
             Flow.ANIME_CHARS -> renderAnimeCharsPage()
@@ -409,6 +434,14 @@ class MainActivity : ComponentActivity() {
             Flow.LIGHTBOX -> renderLightbox()
             Flow.CONGRATS -> renderCongrats()
             Flow.SPLASH -> showSplash()
+        }
+        if (target != Flow.SPLASH) {
+            if (isAdBlockerLocked && ::billingAds.isInitialized && !billingAds.adsRemoved) {
+                lastAdBlockerStatus?.let {
+                    if (adBlockerDialog?.isShowing != true) showAdBlockerDialog(it)
+                }
+            }
+            checkAdBlockerIfNeeded(force = (target == Flow.MAIN || isAdBlockerLocked))
         }
     }
 
@@ -3200,13 +3233,14 @@ class MainActivity : ComponentActivity() {
     private fun checkAdBlockerIfNeeded(force: Boolean, manualButton: TextView? = null) {
         if (isFinishing || isDestroyed) return
         if (!::billingAds.isInitialized || billingAds.adsRemoved) {
+            isAdBlockerLocked = false
+            lastAdBlockerStatus = null
             dismissAdBlockerDialog()
             return
         }
-        if (flow != Flow.MAIN) return
-        if (!force && currentTab == Tab.STORE) return
+        if (flow == Flow.SPLASH) return
         val now = System.currentTimeMillis()
-        if (!force && (adBlockerDialog?.isShowing == true || now - lastAdBlockerCheckMs < 15_000L)) return
+        if (!force && (adBlockerDialog?.isShowing == true || now - lastAdBlockerCheckMs < 8_000L)) return
         if (isCheckingAdBlocker) return
         isCheckingAdBlocker = true
         lastAdBlockerCheckMs = now
@@ -3230,18 +3264,24 @@ class MainActivity : ComponentActivity() {
                     isEnabled = true
                 }
                 if (billingAds.adsRemoved) {
+                    isAdBlockerLocked = false
+                    lastAdBlockerStatus = null
                     dismissAdBlockerDialog()
                     return@runOnUiThread
                 }
                 if (status.isBlocked) {
+                    isAdBlockerLocked = true
+                    lastAdBlockerStatus = status
                     if (manualButton != null) {
                         Toast.makeText(this, L.t("adblock_still_active"), Toast.LENGTH_SHORT).show()
                     }
                     showAdBlockerDialog(status)
                 } else {
-                    val wasShowing = adBlockerDialog?.isShowing == true
+                    val wasLocked = isAdBlockerLocked || adBlockerDialog?.isShowing == true
+                    isAdBlockerLocked = false
+                    lastAdBlockerStatus = null
                     dismissAdBlockerDialog()
-                    if (wasShowing || manualButton != null) {
+                    if (wasLocked || manualButton != null) {
                         Toast.makeText(this, L.t("adblock_cleared"), Toast.LENGTH_SHORT).show()
                         billingAds.loadAppOpen()
                         billingAds.loadRewarded()
@@ -3254,36 +3294,58 @@ class MainActivity : ComponentActivity() {
 
     private fun showAdBlockerDialog(status: AdBlockerStatus) {
         if (isFinishing || isDestroyed) return
+        if (::billingAds.isInitialized && billingAds.adsRemoved) {
+            isAdBlockerLocked = false
+            dismissAdBlockerDialog()
+            return
+        }
+        isAdBlockerLocked = true
+        lastAdBlockerStatus = status
         dismissAdBlockerDialog()
+        val removeAdsPack = BillingAdsManager.PACKS.first { it.isRemoveAds }
+        val priceLabel = if (::billingAds.isInitialized) billingAds.displayPrice(removeAdsPack) else removeAdsPack.priceLabel
         val dlg = AdBlockerGuard.createNoticeDialog(
             act = this,
             status = status,
+            permanentAdFreePrice = priceLabel,
             onCheckAgain = { btn -> checkAdBlockerIfNeeded(force = true, manualButton = btn) },
-            onOpenStore = {
-                dismissAdBlockerDialog()
-                currentTab = Tab.STORE
-                renderMain()
+            onBuyPermanentAdFree = {
+                if (::billingAds.isInitialized) {
+                    billingAds.purchase(this, removeAdsPack)
+                }
             }
         )
+        dlg.setOnDismissListener {
+            // If dismissed unexpectedly (e.g. OEM back gesture) while still locked, immediately re-lock.
+            if (adBlockerDialog === dlg && isAdBlockerLocked && ::billingAds.isInitialized && !billingAds.adsRemoved && !isFinishing && !isDestroyed) {
+                adBlockerDialog = null
+                handler.post {
+                    if (isAdBlockerLocked && !billingAds.adsRemoved && !isFinishing && !isDestroyed && adBlockerDialog?.isShowing != true) {
+                        showAdBlockerDialog(lastAdBlockerStatus ?: status)
+                    }
+                }
+            }
+        }
         adBlockerDialog = dlg
         try { dlg.show() } catch (_: Throwable) {}
     }
 
     private fun dismissAdBlockerDialog() {
-        try { adBlockerDialog?.dismiss() } catch (_: Throwable) {}
+        val current = adBlockerDialog
         adBlockerDialog = null
+        try { current?.dismiss() } catch (_: Throwable) {}
     }
 
     override fun onResume() {
         super.onResume()
         if (::billingAds.isInitialized) {
             billingAds.resumeBanner()
-            if (flow == Flow.MAIN) {
-                if (adBlockerDialog?.isShowing == true) {
+            if (flow != Flow.SPLASH) {
+                if (isAdBlockerLocked || adBlockerDialog?.isShowing == true) {
                     checkAdBlockerIfNeeded(force = true)
                 } else {
-                    billingAds.showAppOpenOnResume(this)
-                    checkAdBlockerIfNeeded(force = false)
+                    if (flow == Flow.MAIN) billingAds.showAppOpenOnResume(this)
+                    checkAdBlockerIfNeeded(force = true)
                 }
             }
         }

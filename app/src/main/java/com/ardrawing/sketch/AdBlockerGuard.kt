@@ -2,6 +2,7 @@ package com.ardrawing.sketch
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -9,8 +10,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
@@ -18,6 +22,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -130,13 +135,48 @@ object AdBlockerGuard {
         }
     }
 
-    fun openDnsSettings(activity: Activity) {
-        val intents = listOf(
-            Intent(Settings.ACTION_WIRELESS_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS)
-        )
+    fun openDnsSettings(activity: Activity, status: AdBlockerStatus? = null) {
+        val dnsHighlightBundle = Bundle().apply {
+            putString(":settings:fragment_args_key", "private_dns_settings")
+        }
+
+        val intents = ArrayList<Intent>()
+
+        // If blocked solely by a VPN app (no Private DNS host), try direct VPN settings first.
+        if (status?.privateDnsHost == null && status?.isVpnActive == true) {
+            intents.add(Intent(Settings.ACTION_VPN_SETTINGS))
+        }
+
+        // 1. Direct Private DNS actions / activities on ROMs that expose them.
+        intents.add(Intent("android.settings.PRIVATE_DNS_SETTINGS"))
+        intents.add(Intent("com.android.settings.action.PRIVATE_DNS_SETTINGS"))
+        intents.add(Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName("com.android.settings", "com.android.settings.Settings\$PrivateDnsSettingsActivity")
+        })
+        intents.add(Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName("com.android.settings", "com.android.settings.network.PrivateDnsSettingsActivity")
+        })
+
+        // 2. Direct Connection & Sharing / Network & Internet with Private DNS row highlighted.
+        intents.add(Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
+            putExtra(":settings:fragment_args_key", "private_dns_settings")
+            putExtra(":settings:show_fragment_args", dnsHighlightBundle)
+        })
+
+        // 3. AOSP Network Dashboard with Private DNS highlight.
+        intents.add(Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName("com.android.settings", "com.android.settings.Settings\$NetworkDashboardActivity")
+            putExtra(":settings:fragment_args_key", "private_dns_settings")
+            putExtra(":settings:show_fragment_args", dnsHighlightBundle)
+        })
+
+        // 4. Clean universal fallbacks.
+        intents.add(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        intents.add(Intent(Settings.ACTION_SETTINGS))
+
         for (intent in intents) {
             try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 activity.startActivity(intent)
                 return
             } catch (_: Throwable) {}
@@ -146,8 +186,9 @@ object AdBlockerGuard {
     fun createNoticeDialog(
         act: Activity,
         status: AdBlockerStatus,
+        permanentAdFreePrice: String,
         onCheckAgain: (TextView) -> Unit,
-        onOpenStore: () -> Unit
+        onBuyPermanentAdFree: () -> Unit
     ): Dialog {
         fun dp(v: Int): Int = UiTheme.dp(act, v)
 
@@ -155,6 +196,10 @@ object AdBlockerGuard {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setCancelable(false)
         dialog.setCanceledOnTouchOutside(false)
+        // Strictly block Back / Search hardware & gesture dismissal so user cannot bypass into the app.
+        dialog.setOnKeyListener { _, keyCode, _ ->
+            keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_SEARCH
+        }
 
         val card = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -316,7 +361,7 @@ object AdBlockerGuard {
 
         card.addView(stepsCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) })
 
-        // Primary CTA: Open DNS / Network Settings
+        // Primary CTA: Direct Open Private DNS Settings
         val settingsBtn = UiTheme.studioGradientAction(
             act = act,
             icon = StudioIcons.Type.SETTINGS,
@@ -325,11 +370,11 @@ object AdBlockerGuard {
             hex2 = "#4F46E5",
             rDp = 15
         ) {
-            openDnsSettings(act)
+            openDnsSettings(act, status)
         }
         card.addView(settingsBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)).apply { bottomMargin = dp(10) })
 
-        // Secondary CTA: Check Again
+        // Secondary CTA: Verify & Continue (re-checks DNS before allowing entry)
         val checkAgainBtn = TextView(act).apply {
             text = L.t("adblock_check_again")
             textSize = 14f
@@ -342,20 +387,19 @@ object AdBlockerGuard {
         }
         card.addView(checkAgainBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)).apply { bottomMargin = dp(10) })
 
-        // Subtle tertiary option: Go Ad-Free Store
-        val adFreeLink = TextView(act).apply {
-            text = L.t("adblock_go_adfree")
-            textSize = 13f
-            UiTheme.applyUiFont(this, bold = true)
-            setTextColor(UiTheme.accentBright)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(4))
-            UiTheme.bounce(this) {
-                dialog.dismiss()
-                onOpenStore()
-            }
+        // Direct Lifetime Permanent Ad-Free Purchase CTA ($199.99) — does NOT dismiss the popup!
+        val adFreeBtn = UiTheme.studioGradientAction(
+            act = act,
+            icon = StudioIcons.Type.CROWN,
+            label = L.t("adblock_go_adfree").replace("{p}", permanentAdFreePrice),
+            hex1 = "#FDE047",
+            hex2 = "#F59E0B",
+            rDp = 15,
+            textColor = Color.parseColor("#1E1B4B")
+        ) {
+            onBuyPermanentAdFree()
         }
-        card.addView(adFreeLink, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        card.addView(adFreeBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)))
 
         val scrollWrap = ScrollView(act).apply {
             isVerticalScrollBarEnabled = false
@@ -369,7 +413,17 @@ object AdBlockerGuard {
         dialog.setContentView(outer)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.82f)
             setLayout(MATCH_PARENT, WRAP_CONTENT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                try {
+                    onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                        OnBackInvokedDispatcher.PRIORITY_OVERLAY
+                    ) {
+                        // Intentionally block predictive back gesture while Private DNS / Ad Blocker is active.
+                    }
+                } catch (_: Throwable) {}
+            }
         }
         return dialog
     }

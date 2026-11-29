@@ -1553,7 +1553,7 @@ object UiTabs {
                     content.addView(passCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
                 }
 
-                // Permanent Ad-Free ($499.99) VIP Card
+                // Permanent Ad-Free ($199.99) VIP Card
                 val adPack = BillingAdsManager.PACKS.first { it.isRemoveAds }
                 val permDone = billingAds.permanentAdsRemoved
                 val vipCard = LinearLayout(act).apply {

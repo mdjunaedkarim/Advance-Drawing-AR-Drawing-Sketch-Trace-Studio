@@ -186,12 +186,12 @@ object L {
         "adblock_step_3" to "Tap Private DNS.",
         "adblock_step_4" to "Select \"Off\" or \"Automatic\" and tap Save, then return here and tap Check Again.",
         "adblock_vpn_note" to "Also pause or disconnect any active Ad Blocker / VPN app.",
-        "adblock_open_settings" to "Open DNS / Network Settings",
-        "adblock_check_again" to "Check Again",
-        "adblock_checking" to "Checking...",
-        "adblock_still_active" to "Ad blocker / Private DNS is still active. Please turn it off and try again.",
-        "adblock_cleared" to "Ad blocker disabled! Thank you for supporting the app.",
-        "adblock_go_adfree" to "Or unlock Ad-Free in Store →"
+        "adblock_open_settings" to "Open Private DNS Settings",
+        "adblock_check_again" to "Verify & Continue",
+        "adblock_checking" to "Verifying...",
+        "adblock_still_active" to "Ad blocker / Private DNS is still active. Please turn it off to enter the app.",
+        "adblock_cleared" to "Verified! Ad blocker disabled. Welcome back.",
+        "adblock_go_adfree" to "Remove Ads Forever — {p}"
     )
 
     private val extraBn = mapOf(
@@ -304,12 +304,12 @@ object L {
         "adblock_step_3" to "Private DNS অপশনে ট্যাপ করুন।",
         "adblock_step_4" to "\"Off\" অথবা \"Automatic\" সিলেক্ট করে Save দিন, তারপর এখানে ফিরে এসে আবার চেক করুন।",
         "adblock_vpn_note" to "কোনো VPN বা Ad Blocker অ্যাপ চালু থাকলে সেটিও বন্ধ করুন।",
-        "adblock_open_settings" to "DNS / নেটওয়ার্ক সেটিংস খুলুন",
-        "adblock_check_again" to "আবার চেক করুন",
-        "adblock_checking" to "চেক করা হচ্ছে...",
-        "adblock_still_active" to "অ্যাড ব্লকার বা Private DNS এখনো চালু আছে। বন্ধ করে আবার চেষ্টা করুন।",
-        "adblock_cleared" to "অ্যাড ব্লকার বন্ধ হয়েছে! ধন্যবাদ।",
-        "adblock_go_adfree" to "অথবা স্টোর থেকে Ad-Free নিন →"
+        "adblock_open_settings" to "সরাসরি Private DNS সেটিংস খুলুন",
+        "adblock_check_again" to "ভেরিফাই করুন",
+        "adblock_checking" to "ভেরিফাই করা হচ্ছে...",
+        "adblock_still_active" to "অ্যাড ব্লকার বা Private DNS এখনো চালু আছে। এটি বন্ধ না করলে অ্যাপে ঢোকা যাবে না।",
+        "adblock_cleared" to "ভেরিফাই সম্পন্ন! অ্যাড ব্লকার বন্ধ হয়েছে।",
+        "adblock_go_adfree" to "আজীবন অ্যাড ফ্রি কিনুন — {p}"
     )
 
     fun t(key: String): String {

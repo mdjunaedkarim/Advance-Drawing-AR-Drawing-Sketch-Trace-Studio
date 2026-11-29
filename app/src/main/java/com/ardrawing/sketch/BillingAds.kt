@@ -119,7 +119,7 @@ class BillingAdsManager(
             StorePack("coins_7500", "Imperial Chest", 7500, "$74.99"),
             StorePack("coins_10000", "Ultimate Horde", 10000, "$99.99"),
             StorePack("coins_20000", "Grand Sovereign", 20000, "$199.99"),
-            StorePack("remove_ads", "Permanent Ad-Free", 0, "$499.99", isRemoveAds = true)
+            StorePack("remove_ads", "Permanent Ad-Free", 0, "$199.99", isRemoveAds = true)
         )
 
         val AD_FREE_PASSES = listOf(
