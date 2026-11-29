@@ -22,7 +22,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -68,7 +68,11 @@ object AdBlockerGuard {
         }
 
         val linkProps = cm.getLinkProperties(activeNet)
-        val privateDnsHost = linkProps?.privateDnsServerName?.trim()?.takeIf { it.isNotEmpty() }
+        val privateDnsHost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            linkProps?.privateDnsServerName?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         val isVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 
         // Ensure general internet DNS works first so offline / flaky networks never trigger false positives.
@@ -416,15 +420,22 @@ object AdBlockerGuard {
             setDimAmount(0.82f)
             setLayout(MATCH_PARENT, WRAP_CONTENT)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                try {
-                    onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                        OnBackInvokedDispatcher.PRIORITY_OVERLAY
-                    ) {
-                        // Intentionally block predictive back gesture while Private DNS / Ad Blocker is active.
-                    }
-                } catch (_: Throwable) {}
+                Api33BackBlocker.blockBack(this)
             }
         }
         return dialog
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object Api33BackBlocker {
+    fun blockBack(window: Window) {
+        try {
+            window.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY
+            ) {
+                // Intentionally block predictive back gesture while Private DNS / Ad Blocker is active.
+            }
+        } catch (_: Throwable) {}
     }
 }

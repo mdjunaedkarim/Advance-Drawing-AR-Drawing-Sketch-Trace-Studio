@@ -171,8 +171,10 @@ object UiTheme {
 
     fun applyColoredShadow(v: View, shadowColor: Int, elevationDp: Int) {
         v.elevation = dp(v.context, elevationDp).toFloat()
-        v.outlineAmbientShadowColor = shadowColor
-        v.outlineSpotShadowColor = shadowColor
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            v.outlineAmbientShadowColor = shadowColor
+            v.outlineSpotShadowColor = shadowColor
+        }
     }
 
     fun styleGradientBtn(

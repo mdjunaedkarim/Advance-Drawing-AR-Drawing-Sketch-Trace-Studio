@@ -3210,13 +3210,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handlePickedUri(uri: Uri) {
-        try {
-            val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
+    private fun decodePickedBitmap(uri: Uri): Bitmap {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val maxS = maxOf(info.size.width, info.size.height)
-                if (maxS > 1080) { val s = 1080f / maxS; d.setTargetSize((info.size.width * s).toInt().coerceAtLeast(1), (info.size.height * s).toInt().coerceAtLeast(1)) }
+                if (maxS > 1080) {
+                    val s = 1080f / maxS
+                    d.setTargetSize(
+                        (info.size.width * s).toInt().coerceAtLeast(1),
+                        (info.size.height * s).toInt().coerceAtLeast(1)
+                    )
+                }
             }
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sample > 1600) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val raw = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: throw IllegalStateException("Decode failed")
+        val m = maxOf(raw.width, raw.height)
+        return if (m > 1080) {
+            val sc = 1080f / m
+            val scaled = Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * sc).toInt().coerceAtLeast(1),
+                (raw.height * sc).toInt().coerceAtLeast(1),
+                true
+            )
+            if (scaled !== raw) raw.recycle()
+            scaled
+        } else {
+            raw
+        }
+    }
+
+    private fun handlePickedUri(uri: Uri) {
+        try {
+            val bmp = decodePickedBitmap(uri)
             val clean = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
             if (importToGalleryMode) {
                 openLightboxAfterPick = false
@@ -3228,7 +3265,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 openEditorWithBitmap(clean)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             openLightboxAfterPick = false
             showAppToast(L.t("image_failed"), true)
         }
