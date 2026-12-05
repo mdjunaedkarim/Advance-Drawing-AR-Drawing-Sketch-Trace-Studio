@@ -102,9 +102,9 @@ object Frames {
 }
 
 private class OneEuro1D(
-    private val minCutoff: Double = 0.55,
-    private val beta: Double = 0.028,
-    private val dCutoff: Double = 1.0
+    private val minCutoff: Double = 0.95,
+    private val beta: Double = 0.095,
+    private val dCutoff: Double = 1.2
 ) {
     private var hasPrev = false
     private var prevX = 0.0
@@ -679,8 +679,8 @@ class PlaneTracker {
                 Point(filterX[i].filter(trg[i].x, dt), filterY[i].filter(trg[i].y, dt))
             }
             val moveMax = (0..3).maxOf { hypot(filtered[it].x - curPts[it].x, filtered[it].y - curPts[it].y) }
-            // Sub-pixel still deadband prevents micro-jitter while keeping fast motion completely fluid
-            if (moveMax < 0.35) return
+            // Ultra-responsive sub-pixel threshold for instant distance zoom & rock-solid anchor lock
+            if (moveMax < 0.12) return
             for (i in 0..3) curPts[i] = filtered[i]
             activePts = curPts
         }
