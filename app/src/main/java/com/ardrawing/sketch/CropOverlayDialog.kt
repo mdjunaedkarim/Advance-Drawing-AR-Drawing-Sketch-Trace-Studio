@@ -28,6 +28,7 @@ object CropOverlayDialog {
     private enum class DragMode { NONE, MOVE, TL, TR, BL, BR, L, T, R, B }
 
     fun show(act: Activity, src: Bitmap, onCropped: (Bitmap) -> Unit) {
+        if (act.isFinishing || act.isDestroyed || src.isRecycled) return
         val dp = { v: Int -> UiTheme.dp(act, v) }
         val dialog = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -39,6 +40,16 @@ object CropOverlayDialog {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#080B14"))
             setPadding(dp(16), dp(32), dp(16), dp(18))
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(
+                dp(16) + bars.left,
+                maxOf(dp(18), bars.top + dp(10)),
+                dp(16) + bars.right,
+                maxOf(dp(18), bars.bottom + dp(12))
+            )
+            insets
         }
 
         // Top Bar
@@ -107,9 +118,15 @@ object CropOverlayDialog {
         root.addView(cropView, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         UiTheme.bounce(rotateBtn) {
+            if (workingBmp.isRecycled) return@bounce
             val m = Matrix().apply { postRotate(90f) }
-            workingBmp = Bitmap.createBitmap(workingBmp, 0, 0, workingBmp.width, workingBmp.height, m, true)
+            val prev = workingBmp
+            val rotated = Bitmap.createBitmap(prev, 0, 0, prev.width, prev.height, m, true)
+            workingBmp = rotated
             cropView.setBitmap(workingBmp)
+            if (prev !== src && prev !== rotated && !prev.isRecycled) {
+                prev.recycle()
+            }
         }
 
         // Aspect Ratio Chips
@@ -195,7 +212,10 @@ object CropOverlayDialog {
         dialog.setContentView(FrameLayout(act).apply {
             addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
-        dialog.show()
+        try {
+            dialog.show()
+            androidx.core.view.ViewCompat.requestApplyInsets(root)
+        } catch (_: Throwable) {}
     }
 
     @SuppressLint("ViewConstructor")
@@ -439,6 +459,7 @@ object CropOverlayDialog {
 
         fun cropResult(): Bitmap {
             val b = bmp ?: throw IllegalStateException("No bitmap")
+            if (imgRect.width() <= 0f || imgRect.height() <= 0f || b.width <= 1 || b.height <= 1) return b
             val sx = ((cropRect.left - imgRect.left) / imgRect.width()).coerceIn(0f, 1f)
             val sy = ((cropRect.top - imgRect.top) / imgRect.height()).coerceIn(0f, 1f)
             val sw = (cropRect.width() / imgRect.width()).coerceIn(0.05f, 1f)

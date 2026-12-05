@@ -223,6 +223,13 @@ class PlaneTracker {
         pendingRecoverH = null
     }
 
+    @Synchronized
+    fun release() {
+        stopLock()
+        prev?.release()
+        prev = null
+    }
+
     private fun clearAnchor() {
         keyframes.forEach { it.desc.release() }
         keyframes.clear()
@@ -230,10 +237,19 @@ class PlaneTracker {
 
     @Synchronized
     fun process(image: ImageProxy): Out {
-        val cur = Frames.uprightGray(image)
+        val cur = try {
+            Frames.uprightGray(image)
+        } catch (_: Throwable) {
+            return Out(outH.copyOf(), image.width.coerceAtLeast(1), image.height.coerceAtLeast(1), false)
+        }
         val w = cur.cols()
         val h = cur.rows()
+        if (w <= 0 || h <= 0) {
+            cur.release()
+            return Out(outH.copyOf(), 1, 1, false)
+        }
         var good = true
+        try {
 
         if (locked) {
             if (takeAnchor || keyframes.isEmpty()) {
@@ -331,6 +347,10 @@ class PlaneTracker {
         prev?.release()
         prev = cur
         return Out(outH.copyOf(), w, h, good)
+        } catch (_: Throwable) {
+            cur.release()
+            return Out(outH.copyOf(), w, h, false)
+        }
     }
 
     private fun captureKeyFrame(

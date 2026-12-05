@@ -232,7 +232,7 @@ class BillingAdsManager(
     fun showStartupAd(activity: Activity, onFinished: () -> Unit) {
         if (adsRemoved || pendingStartupShown) { onFinished(); return }
         val openAd = if (isAppOpenAvailable()) appOpenAd else null
-        if (openAd != null) {
+        if (openAd != null && !activity.isFinishing && !activity.isDestroyed) {
             pendingStartupShown = true
             pendingStartupCallback = null
             isShowingFullScreenAd = true
@@ -248,7 +248,13 @@ class BillingAdsManager(
                     onFinished()
                 }
             }
-            openAd.show(activity)
+            try {
+                openAd.show(activity)
+            } catch (_: Throwable) {
+                isShowingFullScreenAd = false
+                appOpenAd = null
+                onFinished()
+            }
             return
         }
 
@@ -285,7 +291,13 @@ class BillingAdsManager(
                             onFinished()
                         }
                     }
-                    loaded.show(activity)
+                    try {
+                        loaded.show(activity)
+                    } catch (_: Throwable) {
+                        isShowingFullScreenAd = false
+                        appOpenAd = null
+                        onFinished()
+                    }
                 } else {
                     onFinished()
                 }
@@ -326,7 +338,7 @@ class BillingAdsManager(
     }
 
     fun showRewardedOnComplete(activity: Activity, onFinished: () -> Unit) {
-        if (adsRemoved || isShowingFullScreenAd) { onFinished(); return }
+        if (adsRemoved || isShowingFullScreenAd || activity.isFinishing || activity.isDestroyed) { onFinished(); return }
         val ad = rewardedInterstitialAd
         if (ad == null) {
             loadRewarded()
@@ -348,10 +360,17 @@ class BillingAdsManager(
                 onFinished()
             }
         }
-        ad.show(activity) {
-            coins += 5
-            onCoinsOrAdsChanged()
-            onMessage(L.t("reward_coins_earned"))
+        try {
+            ad.show(activity) {
+                coins += 5
+                onCoinsOrAdsChanged()
+                onMessage(L.t("reward_coins_earned"))
+            }
+        } catch (_: Throwable) {
+            isShowingFullScreenAd = false
+            rewardedInterstitialAd = null
+            loadRewarded()
+            onFinished()
         }
     }
 

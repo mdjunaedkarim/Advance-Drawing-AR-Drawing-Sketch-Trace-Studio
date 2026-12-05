@@ -11,11 +11,18 @@ android {
         applicationId = "com.advancedrawing.com"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.2.5"
+        versionCode = 14
+        versionName = "1.2.6"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Compress large native .so libraries (OpenCV / MLKit) inside APK so APK drops from ~102MB to ~48MB
+            useLegacyPackaging = true
         }
     }
 

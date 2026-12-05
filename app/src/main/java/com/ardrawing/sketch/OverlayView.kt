@@ -206,6 +206,7 @@ class OverlayView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bmp = bitmap ?: return
+        if (bmp.isRecycled) return
         if (!initializedPlacement) resetPlacement()
 
         paint.alpha = if (isLocked && !trackingGood) (imageAlpha * 0.3f).toInt() else imageAlpha
@@ -317,7 +318,10 @@ class OverlayView @JvmOverloads constructor(
                         val clampedS = nextScale / curScale
                         userMatrix.postScale(clampedS, clampedS, midX, midY)
                     }
-                    val dDeg = Math.toDegrees((ang - prevAngle).toDouble()).toFloat()
+                    var dRad = (ang - prevAngle).toDouble()
+                    while (dRad > Math.PI) dRad -= 2.0 * Math.PI
+                    while (dRad < -Math.PI) dRad += 2.0 * Math.PI
+                    val dDeg = Math.toDegrees(dRad).toFloat()
                     userMatrix.postRotate(dDeg, midX, midY)
 
                     prevMidX = midX; prevMidY = midY; prevDist = dist; prevAngle = ang

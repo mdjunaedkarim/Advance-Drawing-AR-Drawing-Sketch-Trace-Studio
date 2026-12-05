@@ -521,6 +521,7 @@ object UiTheme {
     }
 
     // Crisp Tactile Spring Bounce + Haptic Micro-Click (Zero-latency instant click response!)
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun bounce(v: View, onClick: () -> Unit) {
         v.setOnTouchListener { view, ev ->
             when (ev.actionMasked) {
@@ -579,8 +580,20 @@ object UiTheme {
     }
 
     private val toastHandler = Handler(Looper.getMainLooper())
-    private var activeToastView: View? = null
+    private var activeToastRef: java.lang.ref.WeakReference<View>? = null
     private var activeToastHideRunnable: Runnable? = null
+
+    fun clearActiveToast() {
+        activeToastHideRunnable?.let { toastHandler.removeCallbacks(it) }
+        activeToastHideRunnable = null
+        activeToastRef?.get()?.let { prev ->
+            try {
+                prev.animate().cancel()
+                (prev.parent as? ViewGroup)?.removeView(prev)
+            } catch (_: Throwable) {}
+        }
+        activeToastRef = null
+    }
 
     fun showAppToast(
         act: Activity,
@@ -602,10 +615,7 @@ object UiTheme {
             return
         }
 
-        activeToastHideRunnable?.let { toastHandler.removeCallbacks(it) }
-        activeToastView?.let { prev ->
-            try { (prev.parent as? ViewGroup)?.removeView(prev) } catch (_: Throwable) {}
-        }
+        clearActiveToast()
 
         val pill = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -648,7 +658,7 @@ object UiTheme {
             bottomMargin = dp(act, 138)
         }
         host.addView(pill, lp)
-        activeToastView = pill
+        activeToastRef = java.lang.ref.WeakReference(pill)
 
         pill.alpha = 0f
         pill.translationY = dp(act, 14).toFloat()
@@ -664,14 +674,14 @@ object UiTheme {
             .start()
 
         val hideRun = Runnable {
-            if (activeToastView !== pill) return@Runnable
+            if (activeToastRef?.get() !== pill) return@Runnable
             pill.animate()
                 .alpha(0f)
                 .translationY(dp(act, 10).toFloat())
                 .setDuration(180L)
                 .withEndAction {
                     try { (pill.parent as? ViewGroup)?.removeView(pill) } catch (_: Throwable) {}
-                    if (activeToastView === pill) activeToastView = null
+                    if (activeToastRef?.get() === pill) activeToastRef = null
                 }
                 .start()
         }

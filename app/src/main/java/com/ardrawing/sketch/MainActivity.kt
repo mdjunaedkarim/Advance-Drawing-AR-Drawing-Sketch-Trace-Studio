@@ -107,6 +107,8 @@ class MainActivity : ComponentActivity() {
     private val editHistory = ArrayList<Bitmap>()
     private var bgRemoved = false
     private var isProcessingBg = false
+    private var editorSessionId = 0
+    private val gallerySeq = java.util.concurrent.atomic.AtomicInteger(0)
     private var isColorPickMode = false
     private var pickedColor: Int? = null
     private var colorTolerance = 38
@@ -1711,18 +1713,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun readStreamCapped(stream: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) throw IllegalArgumentException("File too large")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     private fun importStream(stream: InputStream, isZip: Boolean) {
-        val bytes = stream.readBytes()
+        val bytes = readStreamCapped(stream, 25 * 1024 * 1024)
+        if (bytes.isEmpty()) throw IllegalArgumentException("Empty stream")
         if (isZip || (bytes.size > 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte())) {
+            var importedCount = 0
             ZipInputStream(bytes.inputStream()).use { zis ->
                 var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory) { BitmapFactory.decodeStream(zis)?.let { saveToGallery(it, "ZIP") } }
-                    zis.closeEntry(); entry = zis.nextEntry
+                while (entry != null && importedCount < 40) {
+                    if (!entry.isDirectory && !entry.name.startsWith("__MACOSX/") && !entry.name.contains("..")) {
+                        val entryBytes = try {
+                            readStreamCapped(zis, 12 * 1024 * 1024)
+                        } catch (_: Throwable) {
+                            ByteArray(0)
+                        }
+                        if (entryBytes.isNotEmpty()) {
+                            decodeBytesBounded(entryBytes, 1600)?.let { bmp ->
+                                saveToGallery(bmp, "ZIP")
+                                importedCount++
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
                 }
             }
+            if (importedCount == 0) throw IllegalArgumentException("No images in ZIP")
         } else {
-            val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IllegalArgumentException()
+            val b = decodeBytesBounded(bytes, 1600) ?: throw IllegalArgumentException("Invalid image")
             saveToGallery(b, "Imported")
         }
     }
@@ -1907,6 +1939,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openEditorWithBitmap(bmp: Bitmap) {
+        editorSessionId++
+        isProcessingBg = false
         originalBitmap = bmp
         cutoutBitmap = null
         editHistory.clear()
@@ -1921,6 +1955,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openLightboxDirectly(bmp: Bitmap) {
+        editorSessionId++
+        isProcessingBg = false
         originalBitmap = bmp
         cutoutBitmap = null
         editHistory.clear()
@@ -2255,10 +2291,15 @@ class MainActivity : ComponentActivity() {
         UiTheme.bounce(autoBgBtn) {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
+            val reqSession = editorSessionId
             isProcessingBg = true; isColorPickMode = false; sync()
             ImageProcessor.removeBackgroundAsync(cur) { res ->
                 runOnUiThread {
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
+                    if (reqSession != editorSessionId) return@runOnUiThread
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
+                        isProcessingBg = false
+                        return@runOnUiThread
+                    }
                     applyProcessed(res)
                 }
             }
@@ -2267,10 +2308,15 @@ class MainActivity : ComponentActivity() {
         UiTheme.bounce(keepLinesBtn) {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
+            val reqSession = editorSessionId
             isProcessingBg = true; isColorPickMode = false; sync()
             ImageProcessor.extractInkLinesAsync(cur, sensitivity = 46) { res ->
                 runOnUiThread {
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
+                    if (reqSession != editorSessionId) return@runOnUiThread
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
+                        isProcessingBg = false
+                        return@runOnUiThread
+                    }
                     applyProcessed(res)
                 }
             }
@@ -2279,11 +2325,16 @@ class MainActivity : ComponentActivity() {
         UiTheme.bounce(bwSketchBtn) {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
+            val reqSession = editorSessionId
             isProcessingBg = true; isColorPickMode = false; sync()
             ioExecutor.execute {
                 val res = try { ImageProcessor.toCleanBwSketch(cur) } catch (_: Throwable) { cur }
                 runOnUiThread {
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
+                    if (reqSession != editorSessionId) return@runOnUiThread
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
+                        isProcessingBg = false
+                        return@runOnUiThread
+                    }
                     applyProcessed(res)
                 }
             }
@@ -2322,10 +2373,15 @@ class MainActivity : ComponentActivity() {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
             val target = pickedColor ?: return@bounce
+            val reqSession = editorSessionId
             isProcessingBg = true; sync()
             ImageProcessor.removePickedColorAsync(cur, target, colorTolerance) { res ->
                 runOnUiThread {
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
+                    if (reqSession != editorSessionId) return@runOnUiThread
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
+                        isProcessingBg = false
+                        return@runOnUiThread
+                    }
                     pickedColor = null
                     pickedTouchX = -1f
                     pickedTouchY = -1f
@@ -2621,11 +2677,18 @@ class MainActivity : ComponentActivity() {
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
+        val initialCamBmp = activeBmp
         topPill.addView(
             pillIconBtn(StudioIcons.Type.FLIP_H, Color.WHITE, desc = "Flip") { _, _ ->
+                if (activeBmp.isRecycled) return@pillIconBtn
+                val prev = activeBmp
                 val m = Matrix().apply { postScale(-1f, 1f) }
-                activeBmp = Bitmap.createBitmap(activeBmp, 0, 0, activeBmp.width, activeBmp.height, m, true)
+                val flipped = Bitmap.createBitmap(prev, 0, 0, prev.width, prev.height, m, true)
+                activeBmp = flipped
                 overlay.setBitmap(activeBmp, resetPos = false)
+                if (prev !== initialCamBmp && prev !== flipped && !prev.isRecycled) {
+                    prev.recycle()
+                }
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
@@ -2858,11 +2921,17 @@ class MainActivity : ComponentActivity() {
             restoreWindowDefaults()
             showFlow(if (originalBitmap != null) Flow.EDITOR else Flow.MAIN)
         }
+        val initialLbBmp = activeBmp
         val lbFlipBtn = pillIconBtn(StudioIcons.Type.FLIP_H, Color.WHITE, desc = "Flip") { _, _ ->
-            if (isLightboxLocked) return@pillIconBtn
+            if (isLightboxLocked || activeBmp.isRecycled) return@pillIconBtn
+            val prev = activeBmp
             val m = Matrix().apply { postScale(-1f, 1f) }
-            activeBmp = Bitmap.createBitmap(activeBmp, 0, 0, activeBmp.width, activeBmp.height, m, true)
+            val flipped = Bitmap.createBitmap(prev, 0, 0, prev.width, prev.height, m, true)
+            activeBmp = flipped
             overlay.setBitmap(activeBmp, resetPos = false)
+            if (prev !== initialLbBmp && prev !== flipped && !prev.isRecycled) {
+                prev.recycle()
+            }
         }
         val lbGridBtn = pillIconBtn(StudioIcons.Type.GRID, Color.WHITE, desc = "Grid") { wrap, iv ->
             if (isLightboxLocked) return@pillIconBtn
@@ -3281,6 +3350,7 @@ class MainActivity : ComponentActivity() {
                         try {
                             val out = tracker.process(image); val ov = overlayView
                             if (ov != null && ov.isLocked) runOnUiThread {
+                                if (isFinishing || isDestroyed || flow != Flow.CAMERA) return@runOnUiThread
                                 ov.updateTracking(out)
                                 cameraHintView?.text = if (out.good) L.t("hint_locked") else L.t("hint_lost")
                                 cameraHintDot?.background = UiTheme.round(
@@ -3311,7 +3381,7 @@ class MainActivity : ComponentActivity() {
     private fun stopCamera() {
         try { boundCamera?.cameraControl?.enableTorch(false) } catch (_: Exception) {}
         restoreWindowDefaults()
-        boundCamera = null; torchOn = false; tracker.stopLock(); cameraProvider?.unbindAll()
+        boundCamera = null; torchOn = false; tracker.release(); cameraProvider?.unbindAll()
         overlayView = null; cameraHintView = null; cameraHintDot = null
     }
 
@@ -3388,19 +3458,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveToGallery(bmp: Bitmap?, prefix: String) {
-        if (bmp == null) return
+        if (bmp == null || bmp.isRecycled) return
+        var scaled: Bitmap? = null
         try {
             val maxDim = maxOf(bmp.width, bmp.height).coerceAtLeast(1)
             val outBmp = if (maxDim > 1600) {
                 val s = 1600f / maxDim
-                Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
+                Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true).also {
+                    if (it !== bmp) scaled = it
+                }
             } else {
                 bmp
             }
-            val name = "art_${System.currentTimeMillis()}.png"
+            val name = "art_${System.currentTimeMillis()}_${gallerySeq.incrementAndGet()}.png"
             FileOutputStream(File(galleryDir, name)).use { outBmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
             prefs.edit().putString("gname_$name", "$prefix #${galleryDir.listFiles()?.size ?: 1}").apply()
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {
+        } finally {
+            scaled?.let { if (!it.isRecycled) it.recycle() }
+        }
     }
 
     private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
@@ -3583,6 +3659,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        UiTheme.clearActiveToast()
         stopAdFreeTimer()
         dismissAdBlockerDialog()
         stopSessionTimer()

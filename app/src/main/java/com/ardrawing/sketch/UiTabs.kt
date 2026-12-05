@@ -1011,7 +1011,7 @@ object UiTabs {
                 while (maxDim / (sample * 2) >= reqPx) sample *= 2
                 BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply {
                     inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.RGB_565
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
                 })
             } catch (_: Throwable) { null }
         }
@@ -1105,7 +1105,7 @@ object UiTabs {
                     clipRounded(this, dp(14).toFloat())
                 }
                 UiTheme.bounce(iv) {
-                    val full = try { BitmapFactory.decodeFile(file.absolutePath) } catch (_: Throwable) { null } ?: bmp
+                    val full = decodeThumbSafe(file, 1600) ?: bmp
                     if (full != null) onDraw(full)
                 }
                 imgWrap.addView(iv, FrameLayout.LayoutParams(MATCH_PARENT, cardSize - dp(16)))

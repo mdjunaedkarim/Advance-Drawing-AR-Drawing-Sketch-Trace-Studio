@@ -42,6 +42,7 @@ object SketchSearchRepository {
     private val diskWriteExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    @android.annotation.SuppressLint("StaticFieldLeak")
     @Volatile
     private var appCtx: Context? = null
 
