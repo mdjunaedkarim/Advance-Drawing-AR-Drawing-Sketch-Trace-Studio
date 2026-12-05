@@ -83,7 +83,7 @@ object PrivacyPolicyContent {
             Section(
                 StudioIcons.Type.GLOBE,
                 "4. Third-Party Services & SDKs",
-                "• Google AdMob: Displays App Open, Banner, and Rewarded Interstitial ads (unless paused with Coin Ad-Free passes or Lifetime VIP). Google may process advertising identifiers (such as Google Advertising ID) and ad metrics under Google's Privacy Policy.\n• Google Play Billing: Processes Coin packs and Lifetime Ad-Free purchases securely via Google Play. We never collect or store payment card details.\n• Microsoft Bing Images (In-App Search): When you choose to search the web for sketches, search queries are sent directly to Bing Images under Microsoft's Privacy Statement."
+                "• Google AdMob: Displays App Open and Rewarded Interstitial ads (unless paused with Coin Ad-Free passes or Lifetime VIP). Google may process advertising identifiers (such as Google Advertising ID) and ad metrics under Google's Privacy Policy.\n• Google Play Billing: Processes Coin packs and Lifetime Ad-Free purchases securely via Google Play. We never collect or store payment card details.\n• Microsoft Bing Images (In-App Search): When you choose to search the web for sketches, search queries are sent directly to Bing Images under Microsoft's Privacy Statement."
             ),
             Section(
                 StudioIcons.Type.TRASH,

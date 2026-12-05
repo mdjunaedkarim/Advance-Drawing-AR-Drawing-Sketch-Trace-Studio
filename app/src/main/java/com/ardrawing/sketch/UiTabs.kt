@@ -660,10 +660,6 @@ object UiTabs {
         }
 
         fun openTopicItem(item: CategoryCatalog.TopicItem) {
-            if (item.characterName.isNotEmpty() && item.seriesName.isNotEmpty()) {
-                onOpenCharacterGallery(item.characterName, item.seriesName)
-                return
-            }
             if (item.localSample != null) {
                 Samples.loadFull(act, item.localSample)?.let(onSampleClick)
                 return
@@ -1346,48 +1342,6 @@ object UiTabs {
             content.removeAllViews()
 
             if (storeCoinsTab) {
-                if (!billingAds.adsRemoved) {
-                    val watchAdCard = LinearLayout(act).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = UiTheme.premiumGrad(act, "#7C3AED", "#EC4899", 20, Color.parseColor("#44FFFFFF"))
-                        UiTheme.applyColoredShadow(this, Color.parseColor("#7C3AED"), 8)
-                        setPadding(dp(14), dp(13), dp(14), dp(13))
-                        val well = FrameLayout(act).apply {
-                            background = UiTheme.round(act, Color.parseColor("#2EFFFFFF"), 14)
-                            addView(
-                                StudioIcons.imageView(act, StudioIcons.Type.COIN, 24, Color.WHITE),
-                                FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
-                            )
-                        }
-                        addView(well, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
-                        val tc = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-                        tc.addView(TextView(act).apply {
-                            text = L.t("watch_ad_title")
-                            textSize = 14.5f
-                            UiTheme.applyDisplayFont(this, bold = true)
-                            setTextColor(Color.WHITE)
-                        })
-                        tc.addView(TextView(act).apply {
-                            text = L.t("watch_ad_sub")
-                            textSize = 11.5f
-                            UiTheme.applyUiFont(this)
-                            setTextColor(Color.parseColor("#F5D0FE"))
-                        })
-                        addView(tc, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-                        val playBtn = TextView(act).apply {
-                            text = L.t("watch_ad_btn")
-                            textSize = 12.5f
-                            UiTheme.applyDisplayFont(this, bold = true)
-                            setTextColor(Color.parseColor("#4C1D95"))
-                            background = UiTheme.round(act, Color.parseColor("#FDE047"), 12)
-                            setPadding(dp(14), dp(9), dp(14), dp(9))
-                        }
-                        addView(playBtn)
-                        UiTheme.bounce(this) { billingAds.showRewardedForCoins(act) }
-                    }
-                    content.addView(watchAdCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
-                }
                 content.addView(TextView(act).apply {
                     text = L.t("buy_coins_title")
                     textSize = 17f

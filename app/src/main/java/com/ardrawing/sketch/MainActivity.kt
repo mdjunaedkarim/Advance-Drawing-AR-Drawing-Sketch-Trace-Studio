@@ -611,12 +611,6 @@ class MainActivity : ComponentActivity() {
         UiTheme.animatePageIn(body, 12, 220L)
         mainCol.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
-        if (!billingAds.adsRemoved) {
-            val adBox = FrameLayout(this).apply { setBackgroundColor(UiTheme.bg) }
-            billingAds.attachBanner(adBox)
-            mainCol.addView(adBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
-
         // Floating Capsule Studio Dock with Crisp Vector Icons
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1342,8 +1336,8 @@ class MainActivity : ComponentActivity() {
             settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
             addJavascriptInterface(object {
                 @JavascriptInterface
-                fun onImageTapped(fullUrl: String, thumbUrl: String) {
-                    saveOnlineImageAndDraw(fullUrl, thumbUrl)
+                fun onImageTapped(fullUrl: String, thumbUrl: String, refererUrl: String, imgW: Int, imgH: Int) {
+                    saveOnlineImageAndDraw(fullUrl, thumbUrl, refererUrl, imgW, imgH)
                 }
             }, "AndroidBridge")
 
@@ -1364,14 +1358,39 @@ class MainActivity : ComponentActivity() {
                             window.__bingArtHook = true;
                             document.addEventListener('click', function(e) {
                                 var el = e.target;
-                                var link = el && el.closest ? el.closest('a.iusc') : null;
-                                var gLink = el && el.closest ? el.closest('a[href*="imgurl="]') : null;
-                                var img = (el && el.tagName === 'IMG') ? el : (el && el.closest ? el.closest('a,div')?.querySelector('img') : null);
+                                if (!el) return;
+                                var iusc = el.closest ? el.closest('a.iusc, .iusc') : null;
+                                var gLink = el.closest ? el.closest('a[href*="imgurl="]') : null;
+                                var img = (el.tagName === 'IMG') ? el : null;
+                                if (!img && iusc) {
+                                    img = iusc.querySelector('img');
+                                }
+                                if (!img && gLink) {
+                                    img = gLink.querySelector('img');
+                                }
+                                if (!img && el.closest) {
+                                    var tile = el.closest('.imgpt, .iuscp, .mimg, .img_cont');
+                                    if (tile) {
+                                        var imgs = tile.querySelectorAll('img');
+                                        if (imgs && imgs.length === 1) img = imgs[0];
+                                    }
+                                }
+                                if (!iusc && img && img.closest) {
+                                    iusc = img.closest('a.iusc, .iusc');
+                                    if (!iusc) {
+                                        var holder = img.closest('.imgpt, .iuscp');
+                                        if (holder) iusc = holder.querySelector('a.iusc, .iusc');
+                                    }
+                                }
                                 var fullUrl = '';
-                                if (link) {
+                                var mThumb = '';
+                                var referer = '';
+                                if (iusc) {
                                     try {
-                                        var m = JSON.parse(link.getAttribute('m') || '{}');
+                                        var m = JSON.parse(iusc.getAttribute('m') || '{}');
                                         if (m.murl) fullUrl = m.murl;
+                                        if (m.turl) mThumb = m.turl;
+                                        if (m.purl) referer = m.purl;
                                     } catch(err) {}
                                 } else if (gLink) {
                                     try {
@@ -1379,11 +1398,14 @@ class MainActivity : ComponentActivity() {
                                         fullUrl = u.searchParams.get('imgurl') || '';
                                     } catch(err) {}
                                 }
-                                var thumbUrl = (img && (img.getAttribute('data-src') || img.getAttribute('data-iurl') || img.currentSrc || img.src)) || '';
-                                if ((fullUrl || thumbUrl) && (!img || (img.naturalWidth > 55 && img.naturalHeight > 55))) {
+                                var domThumb = (img && (img.getAttribute('data-src') || img.getAttribute('data-iurl') || img.currentSrc || img.src)) || '';
+                                var thumbUrl = mThumb || domThumb;
+                                var w = img ? (img.naturalWidth || img.clientWidth || 0) : 0;
+                                var h = img ? (img.naturalHeight || img.clientHeight || 0) : 0;
+                                if ((fullUrl || thumbUrl) && (!img || (w >= 60 && h >= 60))) {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    AndroidBridge.onImageTapped(fullUrl, thumbUrl);
+                                    AndroidBridge.onImageTapped(fullUrl, thumbUrl, referer, Math.round(w), Math.round(h));
                                 }
                             }, true);
                         })();
@@ -1403,7 +1425,7 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
-    private fun decodeBytesBounded(bytes: ByteArray, maxDimPx: Int = 1440): Bitmap? {
+    private fun decodeBytesBounded(bytes: ByteArray, maxDimPx: Int = 1600): Bitmap? {
         if (bytes.isEmpty()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -1422,33 +1444,81 @@ class MainActivity : ComponentActivity() {
         } else raw
     }
 
-    private fun decodeRemoteImage(src: String): Bitmap? {
+    private fun decodeRemoteImage(src: String, referer: String = ""): Bitmap? {
         if (src.isEmpty()) return null
-        return try {
-            if (src.startsWith("data:image")) {
+        if (src.startsWith("data:image")) {
+            return try {
                 val bytes = Base64.decode(src.substringAfter("base64,", ""), Base64.DEFAULT)
-                decodeBytesBounded(bytes)
-            } else if (src.startsWith("http")) {
-                val conn = URL(src).openConnection() as HttpURLConnection
-                conn.connectTimeout = 6000; conn.readTimeout = 8000
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                decodeBytesBounded(bytes, 1600)
+            } catch (_: Throwable) { null }
+        }
+        if (!src.startsWith("http")) return null
+        fun attempt(useReferer: Boolean): Bitmap? {
+            return try {
+                val conn = (URL(src).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 8500
+                    instanceFollowRedirects = true
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    )
+                    setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+                    if (useReferer && referer.startsWith("http")) {
+                        setRequestProperty("Referer", referer)
+                    }
+                }
+                if (conn.responseCode !in 200..299) return null
+                val ct = conn.contentType?.lowercase() ?: ""
+                if (ct.contains("text/html") || ct.contains("application/json")) return null
                 val bytes = conn.inputStream.use { it.readBytes() }
-                decodeBytesBounded(bytes)
-            } else null
-        } catch (_: Throwable) { null }
+                decodeBytesBounded(bytes, 1600)
+            } catch (_: Throwable) { null }
+        }
+        return attempt(useReferer = referer.isNotEmpty())
+            ?: if (referer.isNotEmpty()) attempt(useReferer = false) else null
     }
 
-    private fun saveOnlineImageAndDraw(fullUrl: String, thumbUrl: String) {
+    private fun buildHdBingThumbUrl(thumbUrl: String): String {
+        if (thumbUrl.isEmpty()) return ""
+        val base = thumbUrl.substringBefore("&w=").substringBefore("&h=")
+        return if (base.contains("bing.net") || base.contains("mm.bing.net")) {
+            "$base&w=1200&rs=1&pid=ImgDetMain"
+        } else {
+            thumbUrl
+        }
+    }
+
+    private fun saveOnlineImageAndDraw(
+        fullUrl: String,
+        thumbUrl: String,
+        refererUrl: String = "",
+        thumbW: Int = 0,
+        thumbH: Int = 0
+    ) {
         if (isDownloadingOnlineImage) return
         isDownloadingOnlineImage = true
         runOnUiThread { showAppToast(L.t("saving_image"), false) }
         ioExecutor.execute {
             try {
-                val bmp = decodeRemoteImage(fullUrl) ?: decodeRemoteImage(thumbUrl)
+                var bmp: Bitmap? = null
+                val candFull = decodeRemoteImage(fullUrl, refererUrl)
+                if (candFull != null && candFull.width >= 120 && candFull.height >= 120) {
+                    val ratioOk = if (thumbW > 0 && thumbH > 0) {
+                        val r1 = candFull.width.toFloat() / candFull.height.toFloat()
+                        val r2 = thumbW.toFloat() / thumbH.toFloat()
+                        kotlin.math.abs(r1 - r2) / maxOf(r1, r2) <= 0.25f
+                    } else true
+                    if (ratioOk) bmp = candFull
+                }
+                if (bmp == null) {
+                    val hdThumb = buildHdBingThumbUrl(thumbUrl)
+                    bmp = decodeRemoteImage(hdThumb) ?: decodeRemoteImage(thumbUrl)
+                }
                 if (bmp != null) {
                     val argb = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
                     val clean = if (ImageProcessor.isLikelyBwDrawing(argb)) {
-                        ImageProcessor.toCleanBwSketch(argb)
+                        ImageProcessor.enhanceLineArtForEditor(ImageProcessor.toCleanBwSketch(argb), 1280)
                     } else {
                         argb
                     }
@@ -2198,7 +2268,7 @@ class MainActivity : ComponentActivity() {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
             isProcessingBg = true; isColorPickMode = false; sync()
-            ImageProcessor.extractInkLinesAsync(cur, sensitivity = 58) { res ->
+            ImageProcessor.extractInkLinesAsync(cur, sensitivity = 46) { res ->
                 runOnUiThread {
                     if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
                     applyProcessed(res)
@@ -3215,8 +3285,8 @@ class MainActivity : ComponentActivity() {
             return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val maxS = maxOf(info.size.width, info.size.height)
-                if (maxS > 1080) {
-                    val s = 1080f / maxS
+                if (maxS > 1600) {
+                    val s = 1600f / maxS
                     d.setTargetSize(
                         (info.size.width * s).toInt().coerceAtLeast(1),
                         (info.size.height * s).toInt().coerceAtLeast(1)
@@ -3228,7 +3298,7 @@ class MainActivity : ComponentActivity() {
         contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         var sample = 1
         val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        while (maxDim / sample > 1600) sample *= 2
+        while (maxDim / (sample * 2) >= 1600) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -3236,8 +3306,8 @@ class MainActivity : ComponentActivity() {
         val raw = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             ?: throw IllegalStateException("Decode failed")
         val m = maxOf(raw.width, raw.height)
-        return if (m > 1080) {
-            val sc = 1080f / m
+        return if (m > 1600) {
+            val sc = 1600f / m
             val scaled = Bitmap.createScaledBitmap(
                 raw,
                 (raw.width * sc).toInt().coerceAtLeast(1),
@@ -3275,8 +3345,8 @@ class MainActivity : ComponentActivity() {
         if (bmp == null) return
         try {
             val maxDim = maxOf(bmp.width, bmp.height).coerceAtLeast(1)
-            val outBmp = if (maxDim > 1080) {
-                val s = 1080f / maxDim
+            val outBmp = if (maxDim > 1600) {
+                val s = 1600f / maxDim
                 Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
             } else {
                 bmp
@@ -3441,7 +3511,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::billingAds.isInitialized) {
-            billingAds.resumeBanner()
             if (flow == Flow.MAIN) {
                 val tv = adFreeTopTimerTv
                 if (tv != null && !billingAds.permanentAdsRemoved) {
@@ -3456,12 +3525,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             if (flow != Flow.SPLASH) {
-                if (isAdBlockerLocked || adBlockerDialog?.isShowing == true) {
-                    checkAdBlockerIfNeeded(force = true)
-                } else {
-                    if (flow == Flow.MAIN) billingAds.showAppOpenOnResume(this)
-                    checkAdBlockerIfNeeded(force = true)
-                }
+                checkAdBlockerIfNeeded(force = true)
             }
         }
     }
@@ -3469,9 +3533,6 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         adFreeTimerRunnable?.let { handler.removeCallbacks(it) }
         adFreeTimerRunnable = null
-        if (::billingAds.isInitialized) {
-            billingAds.pauseBanner()
-        }
         super.onPause()
     }
 

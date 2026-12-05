@@ -46,7 +46,7 @@ object CategoryCatalog {
         topic("fruit_watermelon", "Watermelon", Samples.Cat.FRUIT, "Watermelon fruit"),
         topic("fruit_banana", "Banana", Samples.Cat.FRUIT, "Banana fruit"),
         topic("fruit_grapes", "Grapes", Samples.Cat.FRUIT, "Grapes fruit bunch"),
-        topic("fruit_orange", "Orange", Samples.Cat.FRUIT, "Orange fruit"),
+        topic("fruit_orange", "Orange", Samples.Cat.FRUIT, "Orange citrus fruit"),
         topic("fruit_cherry", "Cherry", Samples.Cat.FRUIT, "Cherry fruit"),
         topic("fruit_papaya", "Papaya", Samples.Cat.FRUIT, "Papaya fruit"),
         topic("fruit_pomegranate", "Pomegranate", Samples.Cat.FRUIT, "Pomegranate fruit"),
@@ -56,7 +56,7 @@ object CategoryCatalog {
     )
 
     val cars: List<TopicItem> = listOf(
-        topic("car_sports", "Sports Car", Samples.Cat.CAR, "Sports car"),
+        topic("car_sports", "Sports Car", Samples.Cat.CAR, "Sports car coupe vehicle"),
         topic("car_lambo", "Lamborghini", Samples.Cat.CAR, "Lamborghini supercar"),
         topic("car_ferrari", "Ferrari", Samples.Cat.CAR, "Ferrari sports car"),
         topic("car_bugatti", "Bugatti", Samples.Cat.CAR, "Bugatti supercar"),
@@ -67,7 +67,7 @@ object CategoryCatalog {
         topic("car_f1", "Formula 1", Samples.Cat.CAR, "Formula 1 race car"),
         topic("car_monster", "Monster Truck", Samples.Cat.CAR, "Monster truck vehicle"),
         topic("car_superbike", "Superbike", Samples.Cat.CAR, "Superbike motorcycle"),
-        topic("car_vintage", "Classic Car", Samples.Cat.CAR, "Classic vintage car"),
+        topic("car_vintage", "Classic Car", Samples.Cat.CAR, "Vintage antique classic car"),
         topic("car_jet", "Fighter Jet", Samples.Cat.CAR, "Fighter jet aircraft"),
         topic("car_rocket", "Space Rocket", Samples.Cat.CAR, "Space rocket")
     )
@@ -80,7 +80,7 @@ object CategoryCatalog {
         topic("food_donut", "Donut", Samples.Cat.FOOD, "Donut dessert"),
         topic("food_cake", "Birthday Cake", Samples.Cat.FOOD, "Birthday cake"),
         topic("food_sushi", "Sushi Roll", Samples.Cat.FOOD, "Sushi roll food"),
-        topic("food_fries", "French Fries", Samples.Cat.FOOD, "French fries"),
+        topic("food_fries", "French Fries", Samples.Cat.FOOD, "French fries box fast food"),
         topic("food_ramen", "Ramen Bowl", Samples.Cat.FOOD, "Ramen noodle bowl"),
         topic("food_coffee", "Coffee Cup", Samples.Cat.FOOD, "Coffee cup latte")
     )
@@ -119,7 +119,7 @@ object CategoryCatalog {
         topic("animal_elephant", "Elephant", Samples.Cat.ANIMALS, "Elephant animal"),
         topic("animal_butterfly", "Butterfly", Samples.Cat.ANIMALS, "Butterfly insect"),
         topic("animal_horse", "Running Horse", Samples.Cat.ANIMALS, "Running horse animal"),
-        topic("animal_panda", "Cute Panda", Samples.Cat.ANIMALS, "Cute panda animal")
+        topic("animal_panda", "Cute Panda", Samples.Cat.ANIMALS, "Cute panda bear animal")
     )
 
     private fun topic(

@@ -241,7 +241,8 @@ object Samples {
     }
 
     fun loadFull(ctx: Context, item: Item): Bitmap? {
-        return loadAssetBitmap(ctx, item.assetPath, 1440)
+        val clean = loadAssetBitmap(ctx, item.assetPath, 1600) ?: return null
+        return ImageProcessor.enhanceLineArtForEditor(clean, 1200)
     }
 
     fun loadAssetBitmap(ctx: Context, assetPath: String, maxPx: Int = 1080): Bitmap? {
@@ -250,7 +251,8 @@ object Samples {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             ctx.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }
             var s = 1
-            while (opts.outWidth / s > maxPx || opts.outHeight / s > maxPx) s *= 2
+            val maxDim = maxOf(opts.outWidth, opts.outHeight)
+            while (maxDim / (s * 2) >= maxPx) s *= 2
             val dec = BitmapFactory.Options().apply {
                 inSampleSize = s
                 inPreferredConfig = Bitmap.Config.ARGB_8888
