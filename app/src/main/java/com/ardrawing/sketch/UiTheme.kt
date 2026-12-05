@@ -500,6 +500,26 @@ object UiTheme {
         if (v.isAttachedToWindow) anim.start()
     }
 
+    // Subtle Inviting Breathing Pulse for Special Primary Action Buttons (e.g. Drawing Done Checkmark)
+    fun attachAttentionPulse(v: View, maxScale: Float = 1.08f, durationMs: Long = 1050L) {
+        val anim = ValueAnimator.ofFloat(1f, maxScale).apply {
+            duration = durationMs
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = DecelerateInterpolator(1.3f)
+            addUpdateListener {
+                val s = it.animatedValue as Float
+                v.scaleX = s
+                v.scaleY = s
+            }
+        }
+        v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) { anim.start() }
+            override fun onViewDetachedFromWindow(view: View) { anim.cancel() }
+        })
+        if (v.isAttachedToWindow) anim.start()
+    }
+
     // Crisp Tactile Spring Bounce + Haptic Micro-Click (Zero-latency instant click response!)
     fun bounce(v: View, onClick: () -> Unit) {
         v.setOnTouchListener { view, ev ->

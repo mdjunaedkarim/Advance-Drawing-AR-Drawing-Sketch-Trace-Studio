@@ -122,18 +122,40 @@ object CategoryCatalog {
         topic("animal_panda", "Cute Panda", Samples.Cat.ANIMALS, "Cute panda bear animal")
     )
 
+    private var bundledIdCounter = 1000
+
+    private fun bundledItem(
+        title: String,
+        cat: Samples.Cat,
+        assetPath: String,
+        series: String = "",
+        character: String = ""
+    ): Samples.Item = Samples.Item(
+        id = bundledIdCounter++,
+        title = title,
+        cat = cat,
+        assetPath = assetPath,
+        series = series,
+        character = character
+    )
+
     private fun topic(
         id: String,
         title: String,
         cat: Samples.Cat,
         searchQuery: String
-    ): TopicItem = TopicItem(
-        id = id,
-        title = title,
-        cat = cat,
-        tag = cat.label(),
-        searchQuery = searchQuery
-    )
+    ): TopicItem {
+        val assetPath = if (cat.assetFolder.isNotEmpty()) "${cat.assetFolder}/$id.png" else ""
+        val local = if (assetPath.isNotEmpty()) bundledItem(title, cat, assetPath) else null
+        return TopicItem(
+            id = id,
+            title = title,
+            cat = cat,
+            tag = cat.label(),
+            searchQuery = searchQuery,
+            localSample = local
+        )
+    }
 
     fun itemsForCategory(cat: Samples.Cat): List<TopicItem> = when (cat) {
         Samples.Cat.FRUIT -> fruits
@@ -145,22 +167,25 @@ object CategoryCatalog {
         else -> emptyList()
     }
 
-    /**
-     * Returns 1 showcase card for EVERY anime series in AnimeCatalog (all 20 anime),
-     * serial-by-serial with each series tag and lead hero sketch.
-     */
-    fun animeSeriesCovers(): List<TopicItem> {
-        return AnimeCatalog.list.map { series ->
+    private val cachedAnimeSeriesCovers: List<TopicItem> by lazy {
+        AnimeCatalog.list.map { series ->
             val lead = flagshipLeadBySeries[series.name] ?: series.characters.first()
+            val slug = series.name.lowercase().replace(" ", "_")
             val localMatch = if (series.name.equals("Naruto", ignoreCase = true)) {
                 Samples.byCharacter(lead, series.name).firstOrNull()
                     ?: Samples.bySeries("Naruto").firstOrNull()
             } else {
-                null
+                bundledItem(
+                    title = lead,
+                    cat = Samples.Cat.ANIME,
+                    assetPath = "anime_covers/anime_series_$slug.png",
+                    series = series.name,
+                    character = lead
+                )
             }
             val cleanLead = SketchSearchRepository.cleanSearchQuery(lead, series.name)
             TopicItem(
-                id = "anime_series_${series.name.lowercase().replace(" ", "_")}",
+                id = "anime_series_$slug",
                 title = series.name,
                 cat = Samples.Cat.ANIME,
                 tag = series.name,
@@ -173,31 +198,45 @@ object CategoryCatalog {
     }
 
     /**
-     * Builds a random, diverse pool of anime hero cards spanning all 20 series (never only Naruto).
+     * Returns 1 showcase card for EVERY anime series in AnimeCatalog (all 20 anime),
+     * backed by instant bundled HD sketches so they load with zero network delay.
+     */
+    fun animeSeriesCovers(): List<TopicItem> = cachedAnimeSeriesCovers
+
+    /**
+     * Builds a random, diverse pool of instant-loading bundled anime hero cards spanning all 20 series.
      */
     fun randomAnimeSpotlight(seed: Long, count: Int = 12): List<TopicItem> {
         val rng = Random(seed)
-        val heroes = AnimeCatalog.list.map { series ->
-            val pool = series.characters.take(8)
-            val chosenChar = pool[rng.nextInt(pool.size)]
-            val local = if (series.name.equals("Naruto", ignoreCase = true)) {
-                Samples.byCharacter(chosenChar, series.name).let { list ->
-                    if (list.isNotEmpty()) list[rng.nextInt(list.size)] else null
-                }
+        val heroes = cachedAnimeSeriesCovers.map { cover ->
+            if (cover.seriesName.equals("Naruto", ignoreCase = true)) {
+                val allNaruto = Samples.bySeries("Naruto")
+                val chosenSample = allNaruto[rng.nextInt(allNaruto.size)]
+                val q = SketchSearchRepository.cleanSearchQuery(chosenSample.character, "Naruto")
+                TopicItem(
+                    id = "hero_naruto_${chosenSample.id}",
+                    title = chosenSample.character,
+                    cat = Samples.Cat.ANIME,
+                    tag = "Naruto",
+                    searchQuery = "$q anime",
+                    characterName = chosenSample.character,
+                    seriesName = "Naruto",
+                    localSample = chosenSample
+                )
             } else {
-                null
+                val slug = cover.seriesName.lowercase().replace(" ", "_")
+                val charSlug = cover.characterName.lowercase().replace(" ", "_")
+                TopicItem(
+                    id = "hero_${slug}_$charSlug",
+                    title = cover.characterName,
+                    cat = Samples.Cat.ANIME,
+                    tag = cover.seriesName,
+                    searchQuery = cover.searchQuery,
+                    characterName = cover.characterName,
+                    seriesName = cover.seriesName,
+                    localSample = cover.localSample
+                )
             }
-            val q = SketchSearchRepository.cleanSearchQuery(chosenChar, series.name)
-            TopicItem(
-                id = "hero_${series.name.lowercase().replace(" ", "_")}_${chosenChar.lowercase().replace(" ", "_")}",
-                title = chosenChar,
-                cat = Samples.Cat.ANIME,
-                tag = series.name,
-                searchQuery = "$q anime",
-                characterName = chosenChar,
-                seriesName = series.name,
-                localSample = local
-            )
         }.shuffled(rng)
         return heroes.take(count)
     }

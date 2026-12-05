@@ -2646,6 +2646,19 @@ class MainActivity : ComponentActivity() {
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
+        // Slot #4 (swapped with Lock): Special glowing Checkmark button that invites tapping when finished
+        val camDoneBtn = buildSpecialCheckButton(sizeDp = 42, cornerDp = 16, iconDp = 21) {
+            saveToGallery(activeBmp, L.t("art_prefix")); stopCamera()
+            billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
+        }
+        topPill.addView(
+            camDoneBtn,
+            LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                marginStart = dp(2)
+                marginEnd = dp(3)
+            }
+        )
+        // Slot #5 (swapped with Checkmark): Lock / Unlock button
         topPill.addView(
             pillIconBtn(StudioIcons.Type.LOCK, Color.WHITE, desc = "Lock") { wrap, iv ->
                 if (!overlay.isLocked) {
@@ -2665,13 +2678,6 @@ class MainActivity : ComponentActivity() {
                     resetPosPill.isEnabled = true
                     resetPosPill.alpha = 1f
                 }
-            },
-            LinearLayout.LayoutParams(dp(42), dp(42))
-        )
-        topPill.addView(
-            pillIconBtn(StudioIcons.Type.CHECK, Color.parseColor("#34D399"), desc = L.t("save")) { _, _ ->
-                saveToGallery(activeBmp, L.t("art_prefix")); stopCamera()
-                billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
@@ -2846,50 +2852,45 @@ class MainActivity : ComponentActivity() {
             return wrap
         }
 
-        // Top-Left Capsule (4 actions) + Separate Lock Button (Button #5) above touch blocker
-        topPill.addView(
-            pillIconBtn(StudioIcons.Type.CLOSE, Color.WHITE, desc = L.t("back")) { _, _ ->
-                restoreWindowDefaults()
-                showFlow(if (originalBitmap != null) Flow.EDITOR else Flow.MAIN)
-            },
-            LinearLayout.LayoutParams(dp(44), dp(44))
-        )
-        topPill.addView(
-            pillIconBtn(StudioIcons.Type.FLIP_H, Color.WHITE, desc = "Flip") { _, _ ->
-                if (isLightboxLocked) return@pillIconBtn
-                val m = Matrix().apply { postScale(-1f, 1f) }
-                activeBmp = Bitmap.createBitmap(activeBmp, 0, 0, activeBmp.width, activeBmp.height, m, true)
-                overlay.setBitmap(activeBmp, resetPos = false)
-            },
-            LinearLayout.LayoutParams(dp(44), dp(44))
-        )
-        topPill.addView(
-            pillIconBtn(StudioIcons.Type.GRID, Color.WHITE, desc = "Grid") { wrap, iv ->
-                if (isLightboxLocked) return@pillIconBtn
-                overlay.cycleGridMode()
-                val on = overlay.gridEnabled
-                iv.setImageDrawable(
-                    StudioIcons.icon(
-                        this,
-                        StudioIcons.Type.GRID,
-                        20,
-                        if (on) Color.parseColor("#38BDF8") else Color.WHITE
-                    )
+        // Top-Left Capsule: [Close] [Flip] [Grid] [Lock (swapped with Checkmark)]
+        val lbCloseBtn = pillIconBtn(StudioIcons.Type.CLOSE, Color.WHITE, desc = L.t("back")) { _, _ ->
+            if (isLightboxLocked) return@pillIconBtn
+            restoreWindowDefaults()
+            showFlow(if (originalBitmap != null) Flow.EDITOR else Flow.MAIN)
+        }
+        val lbFlipBtn = pillIconBtn(StudioIcons.Type.FLIP_H, Color.WHITE, desc = "Flip") { _, _ ->
+            if (isLightboxLocked) return@pillIconBtn
+            val m = Matrix().apply { postScale(-1f, 1f) }
+            activeBmp = Bitmap.createBitmap(activeBmp, 0, 0, activeBmp.width, activeBmp.height, m, true)
+            overlay.setBitmap(activeBmp, resetPos = false)
+        }
+        val lbGridBtn = pillIconBtn(StudioIcons.Type.GRID, Color.WHITE, desc = "Grid") { wrap, iv ->
+            if (isLightboxLocked) return@pillIconBtn
+            overlay.cycleGridMode()
+            val on = overlay.gridEnabled
+            iv.setImageDrawable(
+                StudioIcons.icon(
+                    this,
+                    StudioIcons.Type.GRID,
+                    20,
+                    if (on) Color.parseColor("#38BDF8") else Color.WHITE
                 )
-                wrap.background = if (on) UiTheme.round(this, Color.parseColor("#3338BDF8"), 14) else null
-                showAppToast(overlay.gridModeLabel(), false)
-            },
-            LinearLayout.LayoutParams(dp(44), dp(44))
-        )
-        topPill.addView(
-            pillIconBtn(StudioIcons.Type.CHECK, Color.parseColor("#34D399"), desc = L.t("save")) { _, _ ->
-                if (isLightboxLocked) return@pillIconBtn
-                saveToGallery(activeBmp, L.t("art_prefix"))
-                restoreWindowDefaults()
-                billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
-            },
-            LinearLayout.LayoutParams(dp(44), dp(44))
-        )
+            )
+            wrap.background = if (on) UiTheme.round(this, Color.parseColor("#3338BDF8"), 14) else null
+            showAppToast(overlay.gridModeLabel(), false)
+        }
+        val lockBtn = FrameLayout(this).apply {
+            contentDescription = "Lock"
+            isClickable = true
+            isFocusable = true
+        }
+        val lockIv = StudioIcons.imageView(this, StudioIcons.Type.LOCK, 21, Color.WHITE)
+        lockBtn.addView(lockIv, FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER))
+
+        topPill.addView(lbCloseBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
+        topPill.addView(lbFlipBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
+        topPill.addView(lbGridBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
+        topPill.addView(lockBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
 
         val hintPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3043,16 +3044,13 @@ class MainActivity : ComponentActivity() {
         }
         hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
-        // Button #5: Lock / Unlock positioned ABOVE touchBlocker in Z-order so ONLY it responds while locked
-        val lockBtn = FrameLayout(this).apply {
-            background = UiTheme.round(this@MainActivity, glassFill, 24, glassStroke)
-            elevation = dp(16).toFloat()
-            contentDescription = "Lock"
-            isClickable = true
-            isFocusable = true
+        // Standalone Top-Right Special Checkmark Button (swapped into Lock's exact spot!)
+        val doneBtn = buildSpecialCheckButton(sizeDp = 48, cornerDp = 24, iconDp = 24) {
+            if (isLightboxLocked) return@buildSpecialCheckButton
+            saveToGallery(activeBmp, L.t("art_prefix"))
+            restoreWindowDefaults()
+            billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
         }
-        val lockIv = StudioIcons.imageView(this, StudioIcons.Type.LOCK, 22, Color.WHITE)
-        lockBtn.addView(lockIv, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
 
         fun setLightboxControlsVisible(show: Boolean) {
             lightboxControlsHidden = !show
@@ -3060,7 +3058,7 @@ class MainActivity : ComponentActivity() {
             topPill.visibility = vis
             hintPill.visibility = vis
             bottomCard.visibility = vis
-            lockBtn.visibility = vis
+            doneBtn.visibility = vis
             overlay.setGuidesVisible(show)
             hideTv.text = if (show) L.t("hide_btn") else L.t("show_btn")
             hideBtn.animate()
@@ -3092,23 +3090,29 @@ class MainActivity : ComponentActivity() {
             if (isLightboxLocked) {
                 overlay.lock()
                 touchBlocker.visibility = View.VISIBLE
-                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.UNLOCK, 22, Color.WHITE, filled = true))
-                lockBtn.background = UiTheme.premiumGrad(this, "#10B981", "#059669", 24, Color.parseColor("#88FFFFFF"))
-                UiTheme.applyColoredShadow(lockBtn, Color.parseColor("#10B981"), 16)
+                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.UNLOCK, 21, Color.WHITE, filled = true))
+                lockBtn.background = UiTheme.premiumGrad(this, "#10B981", "#059669", 18, Color.parseColor("#88FFFFFF"))
+                UiTheme.applyColoredShadow(lockBtn, Color.parseColor("#10B981"), 12)
                 hintTv.text = L.t("lightbox_locked")
                 hintDot.background = UiTheme.round(this, Color.parseColor("#10B981"), 5)
-                topPill.animate().alpha(0.18f).setDuration(180).start()
+                lbCloseBtn.animate().alpha(0.2f).setDuration(180).start()
+                lbFlipBtn.animate().alpha(0.2f).setDuration(180).start()
+                lbGridBtn.animate().alpha(0.2f).setDuration(180).start()
+                doneBtn.animate().alpha(0.18f).setDuration(180).start()
                 bottomCard.animate().alpha(0.16f).setDuration(180).start()
                 hideBtn.animate().alpha(0.16f).setDuration(180).start()
             } else {
                 overlay.unlock()
                 touchBlocker.visibility = View.GONE
-                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.LOCK, 22, Color.WHITE))
-                lockBtn.background = UiTheme.round(this, glassFill, 24, glassStroke)
-                lockBtn.elevation = dp(16).toFloat()
+                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.LOCK, 21, Color.WHITE))
+                lockBtn.background = null
+                lockBtn.elevation = 0f
                 hintTv.text = L.t("lightbox_hint")
                 hintDot.background = UiTheme.round(this, Color.parseColor("#FBBF24"), 5)
-                topPill.animate().alpha(1f).setDuration(180).start()
+                lbCloseBtn.animate().alpha(1f).setDuration(180).start()
+                lbFlipBtn.animate().alpha(1f).setDuration(180).start()
+                lbGridBtn.animate().alpha(1f).setDuration(180).start()
+                doneBtn.animate().alpha(1f).setDuration(180).start()
                 bottomCard.animate().alpha(1f).setDuration(180).start()
                 hideBtn.animate().alpha(if (lightboxControlsHidden) 0.52f else 1f).setDuration(180).start()
             }
@@ -3126,21 +3130,23 @@ class MainActivity : ComponentActivity() {
         val hideBtnLp = FrameLayout.LayoutParams(WRAP_CONTENT, dp(48), Gravity.TOP or Gravity.END).apply {
             setMargins(0, safeTop() + dp(9), dp(70), 0)
         }
-        val lockBtnLp = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
+        val doneBtnLp = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
             setMargins(0, safeTop() + dp(9), dp(14), 0)
         }
 
+        // Keep topPill ABOVE touchBlocker so the swapped Lock button in topPill always unlocks the screen!
         root.addView(whiteCanvas, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        root.addView(topPill, topPillLp)
         root.addView(hintPill, hintLp)
         root.addView(bottomCard, bottomLp)
         root.addView(hideBtn, hideBtnLp)
+        root.addView(doneBtn, doneBtnLp)
         root.addView(touchBlocker, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        root.addView(lockBtn, lockBtnLp)
+        topPill.elevation = dp(16).toFloat()
+        root.addView(topPill, topPillLp)
         UiTheme.animatePageIn(topPill, -14, 240L)
         UiTheme.animatePageIn(hideBtn, -14, 240L)
-        UiTheme.animatePageIn(lockBtn, -14, 240L)
+        UiTheme.animatePageIn(doneBtn, -14, 240L)
         UiTheme.animatePageIn(hintPill, -10, 280L)
         UiTheme.animatePageIn(bottomCard, 22, 260L)
 
@@ -3153,10 +3159,50 @@ class MainActivity : ComponentActivity() {
             bottomCard.layoutParams = bottomLp
             hideBtnLp.setMargins(0, safeTop() + dp(9), dp(70), 0)
             hideBtn.layoutParams = hideBtnLp
-            lockBtnLp.setMargins(0, safeTop() + dp(9), dp(14), 0)
-            lockBtn.layoutParams = lockBtnLp
+            doneBtnLp.setMargins(0, safeTop() + dp(9), dp(14), 0)
+            doneBtn.layoutParams = doneBtnLp
         }
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun buildSpecialCheckButton(
+        sizeDp: Int,
+        cornerDp: Int,
+        iconDp: Int,
+        onTap: () -> Unit
+    ): FrameLayout {
+        val outer = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            contentDescription = L.t("save")
+            isClickable = true
+            isFocusable = true
+        }
+        val badge = FrameLayout(this).apply {
+            background = UiTheme.premiumGrad(
+                this@MainActivity,
+                "#22C55E",
+                "#059669",
+                cornerDp,
+                Color.parseColor("#DDFFFFFF")
+            )
+            UiTheme.applyColoredShadow(this, Color.parseColor("#10B981"), 14)
+        }
+        val checkIv = StudioIcons.imageView(this, StudioIcons.Type.CHECK, iconDp, Color.WHITE, filled = true)
+        badge.addView(checkIv, FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER))
+
+        val sparkleDot = StudioIcons.imageView(this, StudioIcons.Type.SPARK, 12, Color.parseColor("#FEF08A"), filled = true)
+        badge.addView(
+            sparkleDot,
+            FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(3)
+                marginEnd = dp(3)
+            }
+        )
+        outer.addView(badge, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.CENTER))
+        UiTheme.attachAttentionPulse(badge, maxScale = 1.08f, durationMs = 960L)
+        UiTheme.bounce(outer) { onTap() }
+        return outer
     }
 
     private fun renderCongrats() {

@@ -252,48 +252,46 @@ class BillingAdsManager(
             return
         }
 
-        if (isLoadingAppOpen) {
-            var completed = false
-            val timeoutRunnable = Runnable {
-                if (!completed) {
-                    completed = true
-                    pendingStartupCallback = null
+        if (!isLoadingAppOpen) {
+            loadAppOpen()
+        }
+
+        var completed = false
+        val timeoutRunnable = Runnable {
+            if (!completed) {
+                completed = true
+                pendingStartupCallback = null
+                onFinished()
+            }
+        }
+        pendingStartupCallback = {
+            if (!completed) {
+                completed = true
+                mainHandler.removeCallbacks(timeoutRunnable)
+                pendingStartupCallback = null
+                val loaded = if (isAppOpenAvailable()) appOpenAd else null
+                if (loaded != null && !activity.isFinishing && !activity.isDestroyed) {
+                    pendingStartupShown = true
+                    isShowingFullScreenAd = true
+                    loaded.fullScreenContentCallback = object : FullScreenContentCallback() {
+                        override fun onAdDismissedFullScreenContent() {
+                            isShowingFullScreenAd = false
+                            appOpenAd = null
+                            onFinished()
+                        }
+                        override fun onAdFailedToShowFullScreenContent(p0: AdError) {
+                            isShowingFullScreenAd = false
+                            appOpenAd = null
+                            onFinished()
+                        }
+                    }
+                    loaded.show(activity)
+                } else {
                     onFinished()
                 }
             }
-            pendingStartupCallback = {
-                if (!completed) {
-                    completed = true
-                    mainHandler.removeCallbacks(timeoutRunnable)
-                    pendingStartupCallback = null
-                    val loaded = if (isAppOpenAvailable()) appOpenAd else null
-                    if (loaded != null && !activity.isFinishing && !activity.isDestroyed) {
-                        pendingStartupShown = true
-                        isShowingFullScreenAd = true
-                        loaded.fullScreenContentCallback = object : FullScreenContentCallback() {
-                            override fun onAdDismissedFullScreenContent() {
-                                isShowingFullScreenAd = false
-                                appOpenAd = null
-                                onFinished()
-                            }
-                            override fun onAdFailedToShowFullScreenContent(p0: AdError) {
-                                isShowingFullScreenAd = false
-                                appOpenAd = null
-                                onFinished()
-                            }
-                        }
-                        loaded.show(activity)
-                    } else {
-                        onFinished()
-                    }
-                }
-            }
-            mainHandler.postDelayed(timeoutRunnable, 4500L)
-            return
         }
-
-        loadAppOpen()
-        onFinished()
+        mainHandler.postDelayed(timeoutRunnable, 5000L)
     }
 
     fun loadRewarded() {

@@ -231,7 +231,7 @@ object Samples {
         return seriesFiltered.filter { it.character.equals(bestChar, ignoreCase = true) }.take(5)
     }
 
-    private val thumbCache = LruCache<Int, Bitmap>(160)
+    private val thumbCache = LruCache<Int, Bitmap>(260)
 
     fun loadThumb(ctx: Context, item: Item, size: Int = 360): Bitmap? {
         thumbCache.get(item.id)?.let { return it }
