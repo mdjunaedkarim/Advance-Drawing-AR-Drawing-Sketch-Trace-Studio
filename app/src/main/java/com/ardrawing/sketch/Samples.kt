@@ -231,7 +231,7 @@ object Samples {
         return seriesFiltered.filter { it.character.equals(bestChar, ignoreCase = true) }.take(5)
     }
 
-    private val thumbCache = LruCache<Int, Bitmap>(260)
+    private val thumbCache = LruCache<Int, Bitmap>(160)
 
     fun loadThumb(ctx: Context, item: Item, size: Int = 360): Bitmap? {
         thumbCache.get(item.id)?.let { return it }
@@ -241,8 +241,7 @@ object Samples {
     }
 
     fun loadFull(ctx: Context, item: Item): Bitmap? {
-        val clean = loadAssetBitmap(ctx, item.assetPath, 1600) ?: return null
-        return ImageProcessor.enhanceLineArtForEditor(clean, 1200)
+        return loadAssetBitmap(ctx, item.assetPath, 1440)
     }
 
     fun loadAssetBitmap(ctx: Context, assetPath: String, maxPx: Int = 1080): Bitmap? {
@@ -251,8 +250,7 @@ object Samples {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             ctx.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }
             var s = 1
-            val maxDim = maxOf(opts.outWidth, opts.outHeight)
-            while (maxDim / (s * 2) >= maxPx) s *= 2
+            while (opts.outWidth / s > maxPx || opts.outHeight / s > maxPx) s *= 2
             val dec = BitmapFactory.Options().apply {
                 inSampleSize = s
                 inPreferredConfig = Bitmap.Config.ARGB_8888

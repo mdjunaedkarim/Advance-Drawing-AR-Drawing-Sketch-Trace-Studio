@@ -46,7 +46,7 @@ object CategoryCatalog {
         topic("fruit_watermelon", "Watermelon", Samples.Cat.FRUIT, "Watermelon fruit"),
         topic("fruit_banana", "Banana", Samples.Cat.FRUIT, "Banana fruit"),
         topic("fruit_grapes", "Grapes", Samples.Cat.FRUIT, "Grapes fruit bunch"),
-        topic("fruit_orange", "Orange", Samples.Cat.FRUIT, "Orange citrus fruit"),
+        topic("fruit_orange", "Orange", Samples.Cat.FRUIT, "Orange fruit"),
         topic("fruit_cherry", "Cherry", Samples.Cat.FRUIT, "Cherry fruit"),
         topic("fruit_papaya", "Papaya", Samples.Cat.FRUIT, "Papaya fruit"),
         topic("fruit_pomegranate", "Pomegranate", Samples.Cat.FRUIT, "Pomegranate fruit"),
@@ -56,7 +56,7 @@ object CategoryCatalog {
     )
 
     val cars: List<TopicItem> = listOf(
-        topic("car_sports", "Sports Car", Samples.Cat.CAR, "Sports car coupe vehicle"),
+        topic("car_sports", "Sports Car", Samples.Cat.CAR, "Sports car"),
         topic("car_lambo", "Lamborghini", Samples.Cat.CAR, "Lamborghini supercar"),
         topic("car_ferrari", "Ferrari", Samples.Cat.CAR, "Ferrari sports car"),
         topic("car_bugatti", "Bugatti", Samples.Cat.CAR, "Bugatti supercar"),
@@ -67,7 +67,7 @@ object CategoryCatalog {
         topic("car_f1", "Formula 1", Samples.Cat.CAR, "Formula 1 race car"),
         topic("car_monster", "Monster Truck", Samples.Cat.CAR, "Monster truck vehicle"),
         topic("car_superbike", "Superbike", Samples.Cat.CAR, "Superbike motorcycle"),
-        topic("car_vintage", "Classic Car", Samples.Cat.CAR, "Vintage antique classic car"),
+        topic("car_vintage", "Classic Car", Samples.Cat.CAR, "Classic vintage car"),
         topic("car_jet", "Fighter Jet", Samples.Cat.CAR, "Fighter jet aircraft"),
         topic("car_rocket", "Space Rocket", Samples.Cat.CAR, "Space rocket")
     )
@@ -80,7 +80,7 @@ object CategoryCatalog {
         topic("food_donut", "Donut", Samples.Cat.FOOD, "Donut dessert"),
         topic("food_cake", "Birthday Cake", Samples.Cat.FOOD, "Birthday cake"),
         topic("food_sushi", "Sushi Roll", Samples.Cat.FOOD, "Sushi roll food"),
-        topic("food_fries", "French Fries", Samples.Cat.FOOD, "French fries box fast food"),
+        topic("food_fries", "French Fries", Samples.Cat.FOOD, "French fries"),
         topic("food_ramen", "Ramen Bowl", Samples.Cat.FOOD, "Ramen noodle bowl"),
         topic("food_coffee", "Coffee Cup", Samples.Cat.FOOD, "Coffee cup latte")
     )
@@ -119,24 +119,7 @@ object CategoryCatalog {
         topic("animal_elephant", "Elephant", Samples.Cat.ANIMALS, "Elephant animal"),
         topic("animal_butterfly", "Butterfly", Samples.Cat.ANIMALS, "Butterfly insect"),
         topic("animal_horse", "Running Horse", Samples.Cat.ANIMALS, "Running horse animal"),
-        topic("animal_panda", "Cute Panda", Samples.Cat.ANIMALS, "Cute panda bear animal")
-    )
-
-    private var bundledIdCounter = 1000
-
-    private fun bundledItem(
-        title: String,
-        cat: Samples.Cat,
-        assetPath: String,
-        series: String = "",
-        character: String = ""
-    ): Samples.Item = Samples.Item(
-        id = bundledIdCounter++,
-        title = title,
-        cat = cat,
-        assetPath = assetPath,
-        series = series,
-        character = character
+        topic("animal_panda", "Cute Panda", Samples.Cat.ANIMALS, "Cute panda animal")
     )
 
     private fun topic(
@@ -144,18 +127,13 @@ object CategoryCatalog {
         title: String,
         cat: Samples.Cat,
         searchQuery: String
-    ): TopicItem {
-        val assetPath = if (cat.assetFolder.isNotEmpty()) "${cat.assetFolder}/$id.png" else ""
-        val local = if (assetPath.isNotEmpty()) bundledItem(title, cat, assetPath) else null
-        return TopicItem(
-            id = id,
-            title = title,
-            cat = cat,
-            tag = cat.label(),
-            searchQuery = searchQuery,
-            localSample = local
-        )
-    }
+    ): TopicItem = TopicItem(
+        id = id,
+        title = title,
+        cat = cat,
+        tag = cat.label(),
+        searchQuery = searchQuery
+    )
 
     fun itemsForCategory(cat: Samples.Cat): List<TopicItem> = when (cat) {
         Samples.Cat.FRUIT -> fruits
@@ -167,25 +145,22 @@ object CategoryCatalog {
         else -> emptyList()
     }
 
-    private val cachedAnimeSeriesCovers: List<TopicItem> by lazy {
-        AnimeCatalog.list.map { series ->
+    /**
+     * Returns 1 showcase card for EVERY anime series in AnimeCatalog (all 20 anime),
+     * serial-by-serial with each series tag and lead hero sketch.
+     */
+    fun animeSeriesCovers(): List<TopicItem> {
+        return AnimeCatalog.list.map { series ->
             val lead = flagshipLeadBySeries[series.name] ?: series.characters.first()
-            val slug = series.name.lowercase().replace(" ", "_")
             val localMatch = if (series.name.equals("Naruto", ignoreCase = true)) {
                 Samples.byCharacter(lead, series.name).firstOrNull()
                     ?: Samples.bySeries("Naruto").firstOrNull()
             } else {
-                bundledItem(
-                    title = lead,
-                    cat = Samples.Cat.ANIME,
-                    assetPath = "anime_covers/anime_series_$slug.png",
-                    series = series.name,
-                    character = lead
-                )
+                null
             }
             val cleanLead = SketchSearchRepository.cleanSearchQuery(lead, series.name)
             TopicItem(
-                id = "anime_series_$slug",
+                id = "anime_series_${series.name.lowercase().replace(" ", "_")}",
                 title = series.name,
                 cat = Samples.Cat.ANIME,
                 tag = series.name,
@@ -198,45 +173,31 @@ object CategoryCatalog {
     }
 
     /**
-     * Returns 1 showcase card for EVERY anime series in AnimeCatalog (all 20 anime),
-     * backed by instant bundled HD sketches so they load with zero network delay.
-     */
-    fun animeSeriesCovers(): List<TopicItem> = cachedAnimeSeriesCovers
-
-    /**
-     * Builds a random, diverse pool of instant-loading bundled anime hero cards spanning all 20 series.
+     * Builds a random, diverse pool of anime hero cards spanning all 20 series (never only Naruto).
      */
     fun randomAnimeSpotlight(seed: Long, count: Int = 12): List<TopicItem> {
         val rng = Random(seed)
-        val heroes = cachedAnimeSeriesCovers.map { cover ->
-            if (cover.seriesName.equals("Naruto", ignoreCase = true)) {
-                val allNaruto = Samples.bySeries("Naruto")
-                val chosenSample = allNaruto[rng.nextInt(allNaruto.size)]
-                val q = SketchSearchRepository.cleanSearchQuery(chosenSample.character, "Naruto")
-                TopicItem(
-                    id = "hero_naruto_${chosenSample.id}",
-                    title = chosenSample.character,
-                    cat = Samples.Cat.ANIME,
-                    tag = "Naruto",
-                    searchQuery = "$q anime",
-                    characterName = chosenSample.character,
-                    seriesName = "Naruto",
-                    localSample = chosenSample
-                )
+        val heroes = AnimeCatalog.list.map { series ->
+            val pool = series.characters.take(8)
+            val chosenChar = pool[rng.nextInt(pool.size)]
+            val local = if (series.name.equals("Naruto", ignoreCase = true)) {
+                Samples.byCharacter(chosenChar, series.name).let { list ->
+                    if (list.isNotEmpty()) list[rng.nextInt(list.size)] else null
+                }
             } else {
-                val slug = cover.seriesName.lowercase().replace(" ", "_")
-                val charSlug = cover.characterName.lowercase().replace(" ", "_")
-                TopicItem(
-                    id = "hero_${slug}_$charSlug",
-                    title = cover.characterName,
-                    cat = Samples.Cat.ANIME,
-                    tag = cover.seriesName,
-                    searchQuery = cover.searchQuery,
-                    characterName = cover.characterName,
-                    seriesName = cover.seriesName,
-                    localSample = cover.localSample
-                )
+                null
             }
+            val q = SketchSearchRepository.cleanSearchQuery(chosenChar, series.name)
+            TopicItem(
+                id = "hero_${series.name.lowercase().replace(" ", "_")}_${chosenChar.lowercase().replace(" ", "_")}",
+                title = chosenChar,
+                cat = Samples.Cat.ANIME,
+                tag = series.name,
+                searchQuery = "$q anime",
+                characterName = chosenChar,
+                seriesName = series.name,
+                localSample = local
+            )
         }.shuffled(rng)
         return heroes.take(count)
     }

@@ -38,11 +38,10 @@ object SketchSearchRepository {
 
     private val searchExecutor = Executors.newFixedThreadPool(6)
     private val imgExecutor = Executors.newFixedThreadPool(10)
-    private val previewExecutor = Executors.newFixedThreadPool(16)
+    private val previewExecutor = Executors.newFixedThreadPool(10)
     private val diskWriteExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    @android.annotation.SuppressLint("StaticFieldLeak")
     @Volatile
     private var appCtx: Context? = null
 
@@ -52,18 +51,10 @@ object SketchSearchRepository {
     @Volatile
     private var legacyCacheCleaned = false
 
-    private data class PreviewMeta(
-        val fullUrl: String,
-        val thumbUrl: String,
-        val pageUrl: String = "",
-        val width: Int = 0,
-        val height: Int = 0
-    )
-
     private val queryCache = LruCache<String, List<SketchResult>>(120)
     private val thumbBitmapCache = LruCache<String, Bitmap>(240)
-    private val previewCache = LruCache<String, Bitmap>(320)
-    private val previewUrlCache = ConcurrentHashMap<String, PreviewMeta>()
+    private val previewCache = LruCache<String, Bitmap>(220)
+    private val previewUrlCache = ConcurrentHashMap<String, Pair<String, String>>()
     private val inFlightPreviews = ConcurrentHashMap<String, MutableList<(Bitmap?) -> Unit>>()
 
     private val iuscRegex = Regex("""class="iusc"[^>]*?m="([^"]+)"""")
@@ -102,8 +93,9 @@ object SketchSearchRepository {
 
     private val genericTopicStopWords = setOf(
         "the", "and", "of", "for", "with", "devil", "face", "smug", "symbol", "statue", "man",
-        "fruit", "fruits", "food", "foods", "dessert", "flower", "flowers", "landscape", "scenery",
-        "animal", "animals", "bird", "insect", "cute", "running", "anime", "tree", "slice", "bowl", "cup", "cone"
+        "fruit", "fruits", "car", "cars", "supercar", "sports", "food", "foods", "dessert",
+        "flower", "flowers", "landscape", "scenery", "animal", "animals", "bird", "insect",
+        "cute", "running", "anime", "classic", "vintage", "tree", "slice", "bowl", "cup", "cone"
     )
 
     private val seriesAliases = mapOf(
@@ -159,10 +151,7 @@ object SketchSearchRepository {
         legacyCacheCleaned = true
         diskWriteExecutor.execute {
             try {
-                listOf(
-                    "bw_previews", "bw_thumbs", "bw_queries",
-                    "bw_previews_v2", "bw_thumbs_v2", "bw_queries_v2"
-                ).forEach { oldName ->
+                listOf("bw_previews", "bw_thumbs", "bw_queries").forEach { oldName ->
                     val oldDir = File(ctx.filesDir, oldName)
                     if (oldDir.exists()) oldDir.deleteRecursively()
                 }
@@ -172,80 +161,20 @@ object SketchSearchRepository {
 
     private fun previewFile(ctx: Context, id: String): File {
         ensureCleanCache(ctx)
-        val dir = File(ctx.filesDir, "bw_previews_v3").apply { if (!exists()) mkdirs() }
+        val dir = File(ctx.filesDir, "bw_previews_v2").apply { if (!exists()) mkdirs() }
         return File(dir, "${safeFileName(id)}.png")
-    }
-
-    private fun previewMetaFile(ctx: Context, id: String): File {
-        ensureCleanCache(ctx)
-        val dir = File(ctx.filesDir, "bw_previews_v3").apply { if (!exists()) mkdirs() }
-        return File(dir, "${safeFileName(id)}.meta")
-    }
-
-    private fun savePreviewMeta(ctx: Context, id: String, meta: PreviewMeta) {
-        previewUrlCache[id] = meta
-        diskWriteExecutor.execute {
-            try {
-                val f = previewMetaFile(ctx, id)
-                val line = listOf(
-                    meta.fullUrl.replace("\t", " "),
-                    meta.thumbUrl.replace("\t", " "),
-                    meta.pageUrl.replace("\t", " "),
-                    meta.width.toString(),
-                    meta.height.toString()
-                ).joinToString("\t")
-                f.writeText(line)
-            } catch (_: Throwable) {}
-        }
-    }
-
-    private fun loadPreviewMeta(ctx: Context, id: String): PreviewMeta? {
-        previewUrlCache[id]?.let { return it }
-        val f = previewMetaFile(ctx, id)
-        if (!f.exists() || f.length() < 8L) return null
-        return try {
-            val parts = f.readText().trim().split("\t")
-            if (parts.size < 2) return null
-            PreviewMeta(
-                fullUrl = parts[0],
-                thumbUrl = parts[1],
-                pageUrl = parts.getOrNull(2) ?: "",
-                width = parts.getOrNull(3)?.toIntOrNull() ?: 0,
-                height = parts.getOrNull(4)?.toIntOrNull() ?: 0
-            ).also { previewUrlCache[id] = it }
-        } catch (_: Throwable) {
-            null
-        }
     }
 
     private fun thumbFile(ctx: Context, urlKey: String): File {
         ensureCleanCache(ctx)
-        val dir = File(ctx.filesDir, "bw_thumbs_v3").apply { if (!exists()) mkdirs() }
+        val dir = File(ctx.filesDir, "bw_thumbs_v2").apply { if (!exists()) mkdirs() }
         return File(dir, "${hashUrlKey(urlKey)}.png")
     }
 
     private fun queryFile(ctx: Context, cacheKey: String): File {
         ensureCleanCache(ctx)
-        val dir = File(ctx.filesDir, "bw_queries_v3").apply { if (!exists()) mkdirs() }
+        val dir = File(ctx.filesDir, "bw_queries_v2").apply { if (!exists()) mkdirs() }
         return File(dir, "${safeFileName(cacheKey)}.txt")
-    }
-
-    private fun buildHighResBingThumb(thumbUrl: String): String {
-        if (thumbUrl.isEmpty()) return ""
-        val base = thumbUrl.substringBefore("&w=").substringBefore("&h=")
-        return if (base.contains("bing.net") || base.contains("mm.bing.net")) {
-            "$base&w=1200&rs=1&pid=ImgDetMain"
-        } else {
-            thumbUrl
-        }
-    }
-
-    private fun aspectRatioMatches(bmp: Bitmap, refW: Int, refH: Int, maxDiff: Float = 0.22f): Boolean {
-        if (refW <= 0 || refH <= 0 || bmp.width <= 0 || bmp.height <= 0) return true
-        val r1 = bmp.width.toFloat() / bmp.height.toFloat()
-        val r2 = refW.toFloat() / refH.toFloat()
-        val relDiff = kotlin.math.abs(r1 - r2) / maxOf(r1, r2)
-        return relDiff <= maxDiff
     }
 
     fun pickDiverseLocalFive(matches: List<Samples.Item>): List<SketchResult> {
@@ -389,17 +318,16 @@ object SketchSearchRepository {
         ensureCleanCache(c)
 
         previewExecutor.execute {
-            // 1. Hydrate all previously cached previews + metadata from disk into RAM first
             if (!diskPreviewIndexLoaded) {
                 diskPreviewIndexLoaded = true
                 try {
-                    val dir = File(c.filesDir, "bw_previews_v3")
+                    val dir = File(c.filesDir, "bw_previews_v2")
                     if (dir.exists()) {
                         dir.listFiles()
                             ?.asSequence()
                             ?.filter { it.extension == "png" && it.length() > 100L }
                             ?.sortedByDescending { it.lastModified() }
-                            ?.take(300)
+                            ?.take(120)
                             ?.forEach { file ->
                                 val key = file.nameWithoutExtension
                                 if (previewCache.get(key) == null) {
@@ -407,46 +335,29 @@ object SketchSearchRepository {
                                         previewCache.put(key, bmp)
                                     }
                                 }
-                                loadPreviewMeta(c, key)
                             }
                     }
                 } catch (_: Throwable) {}
             }
 
             val covers = CategoryCatalog.animeSeriesCovers()
-            val spotlight = CategoryCatalog.randomMixedSpotlight(homeSeed, 14)
-            val grid = CategoryCatalog.randomMixedGrid(homeSeed, 16)
-
-            // 2. Pre-decode ALL bundled local assets (all 20 Anime covers + all 66 Category sketches!)
-            //    in parallel across 16 threads during Splash + Startup App Open Ad -> finishes in < 200ms!
-            val seen = HashSet<String>()
-            val allTopics = ArrayList<CategoryCatalog.TopicItem>(160)
-            val orderedPools = listOf(
-                covers,
-                spotlight,
-                grid,
-                CategoryCatalog.flowers,
-                CategoryCatalog.cars,
-                CategoryCatalog.fruits,
-                CategoryCatalog.animals,
-                CategoryCatalog.foods,
-                CategoryCatalog.scenery
-            )
-            orderedPools.forEach { pool ->
-                pool.forEach { item ->
-                    if (seen.add(item.id)) allTopics.add(item)
-                }
+            covers.filter { it.localSample != null }.forEach {
+                it.localSample?.let { s -> Samples.loadThumb(c, s, 320) }
             }
+        }
 
-            allTopics.forEach { item ->
-                val local = item.localSample
-                if (local != null) {
-                    previewExecutor.execute {
-                        Samples.loadThumb(c, local, 360)
-                    }
-                } else if (getCachedPreviewSync(c, item) == null) {
-                    loadTopicPreviewBitmap(c, item) {}
-                }
+        val covers = CategoryCatalog.animeSeriesCovers()
+        val spotlight = CategoryCatalog.randomMixedSpotlight(homeSeed, 14)
+        val grid = CategoryCatalog.randomMixedGrid(homeSeed, 16)
+
+        val seen = HashSet<String>()
+        val priorityQueue = ArrayList<CategoryCatalog.TopicItem>(60)
+        (covers + spotlight + grid + CategoryCatalog.fruits.take(6) + CategoryCatalog.cars.take(6)).forEach { item ->
+            if (seen.add(item.id)) priorityQueue.add(item)
+        }
+        priorityQueue.forEach { item ->
+            if (getCachedPreviewSync(c, item) == null) {
+                loadTopicPreviewBitmap(c, item) {}
             }
         }
     }
@@ -661,11 +572,11 @@ object SketchSearchRepository {
             for (cand in batch) {
                 ecs.submit {
                     val fetchUrl = cand.thumbUrl.ifEmpty { cand.fullUrl }
-                    val rawBmp = fetchBitmapFromUrl(fetchUrl, maxDim = 560, fast = true)
+                    val rawBmp = fetchBitmapFromUrl(fetchUrl, maxDim = 420, fast = true)
                         ?: return@submit null
-                    if (rawBmp.width < 140 || rawBmp.height < 140) return@submit null
+                    if (rawBmp.width < 85 || rawBmp.height < 85) return@submit null
                     val ratio = maxOf(rawBmp.width, rawBmp.height).toFloat() / minOf(rawBmp.width, rawBmp.height).toFloat()
-                    if (ratio > 3.0f) return@submit null
+                    if (ratio > 3.2f) return@submit null
                     if (!ImageProcessor.isLikelyBwDrawing(rawBmp)) return@submit null
                     cand to ImageProcessor.toCleanBwSketch(rawBmp)
                 }
@@ -702,7 +613,7 @@ object SketchSearchRepository {
     ): List<Candidate> {
         return try {
             val filter = if (lineArtFilter) "+filterui:color2-bw+filterui:photo-linedrawing" else "+filterui:color2-bw"
-            val url = "https://www.bing.com/images/async?q=${Uri.encode(query)}&qft=${Uri.encode(filter)}&first=1&count=$maxCount&mmasync=1"
+            val url = "https://www.bing.com/images/search?q=${Uri.encode(query)}&qft=${Uri.encode(filter)}&first=1&count=$maxCount"
             val html = fetchHtml(url, mobileUa = false, fast = fast) ?: return emptyList()
             val out = ArrayList<Candidate>()
 
@@ -792,19 +703,15 @@ object SketchSearchRepository {
                 if (hasMetadata && matchedCharTokens.isEmpty()) return -1
                 if (!hasMetadata && matchedCharTokens.isEmpty() && !hasSeriesMatch) return -1
             } else {
-                if (matchedCharTokens.isEmpty()) return -1
-                // For single-word ambiguous topics like "Orange", require fruit/citrus context so we don't get random orange-colored objects
-                if (charTokens.size == 1 && charTokens[0] == "orange") {
-                    val hasFruitCtx = combined.contains("fruit") || combined.contains("citrus") ||
-                        combined.contains("slice") || combined.contains("juice") || combined.contains("leaf")
-                    if (!hasFruitCtx) return -1
-                }
-                // For multi-word non-anime topics (e.g. "Sports Car", "French Fries", "Classic Car"),
-                // require the primary head noun (last token) or at least 2 tokens to match.
-                if (charTokens.size >= 2) {
-                    val headNoun = charTokens.last()
-                    val headMatched = matchedCharTokens.contains(headNoun)
-                    if (!headMatched && matchedCharTokens.size < 2) return -1
+                // For single-word topics (e.g. "Mango", "Lamborghini", "Cat"), that word MUST match.
+                // For multi-word non-anime topics (e.g. "Ford Mustang", "Mountain River Boat"),
+                // require at least one core token (or last distinctive token like "mustang"/"wagon").
+                if (charTokens.size == 1) {
+                    if (hasMetadata && matchedCharTokens.isEmpty()) return -1
+                    if (!hasMetadata && matchedCharTokens.isEmpty()) return -1
+                } else {
+                    if (hasMetadata && matchedCharTokens.isEmpty()) return -1
+                    if (!hasMetadata && matchedCharTokens.isEmpty()) return -1
                 }
             }
         }
@@ -897,39 +804,19 @@ object SketchSearchRepository {
             return
         }
         imgExecutor.execute {
-            val cachedThumb = getCachedThumbSync(ctx, item)
-            val refW = cachedThumb?.width ?: 0
-            val refH = cachedThumb?.height ?: 0
-
-            val hdThumb = buildHighResBingThumb(item.thumbUrl)
-            var raw: Bitmap? = null
-
-            // 1. Try original fullUrl, verifying it matches the exact tapped image (same aspect ratio & clean B&W)
-            val candidateFull = fetchBitmapFromUrl(item.fullUrl, maxDim = 1600, fast = false)
-            if (candidateFull != null &&
-                candidateFull.width >= 200 && candidateFull.height >= 200 &&
-                aspectRatioMatches(candidateFull, refW, refH) &&
-                ImageProcessor.isLikelyBwDrawing(candidateFull)
-            ) {
-                raw = candidateFull
-            }
-
-            // 2. Fall back to high-res Bing OIP thumbnail (guaranteed exact same image!)
-            if (raw == null && hdThumb.isNotEmpty()) {
-                val candidateHd = fetchBitmapFromUrl(hdThumb, maxDim = 1440, fast = false)
-                if (candidateHd != null && aspectRatioMatches(candidateHd, refW, refH, 0.25f)) {
-                    raw = candidateHd
-                }
-            }
-            if (raw == null && item.thumbUrl.isNotEmpty()) {
-                raw = fetchBitmapFromUrl(item.thumbUrl, maxDim = 1200, fast = true)
-            }
-
+            val hdThumb = item.thumbUrl
+                .replace("&w=540", "&w=960")
+                .replace("&w=480", "&w=960")
+                .replace("&w=420", "&w=960")
+                .replace("&w=320", "&w=960")
+                .replace("&w=280", "&w=960")
+            val raw = fetchBitmapFromUrl(item.fullUrl, maxDim = 1440, fast = false)
+                ?: fetchBitmapFromUrl(hdThumb, maxDim = 1280, fast = true)
+                ?: fetchBitmapFromUrl(item.thumbUrl, maxDim = 960, fast = true)
             val clean = raw?.let {
                 val argb = if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false)
-                ImageProcessor.enhanceLineArtForEditor(ImageProcessor.toCleanBwSketch(argb), 1280)
-            } ?: cachedThumb?.let { ImageProcessor.enhanceLineArtForEditor(it, 1280) }
-
+                ImageProcessor.toCleanBwSketch(argb)
+            } ?: getCachedThumbSync(ctx, item)
             mainHandler.post { onLoaded(clean) }
         }
     }
@@ -962,7 +849,6 @@ object SketchSearchRepository {
                 if (cacheFile.exists() && cacheFile.length() > 100L) {
                     BitmapFactory.decodeFile(cacheFile.absolutePath)?.let { decoded ->
                         result = decoded
-                        loadPreviewMeta(ctx, key)
                     }
                 }
                 if (result == null) {
@@ -976,7 +862,7 @@ object SketchSearchRepository {
                         subjectSeries,
                         lineArtFilter = true,
                         maxCount = 20,
-                        thumbW = 600,
+                        thumbW = 320,
                         fast = true
                     )
                     if (candidates.size < 4) {
@@ -986,7 +872,7 @@ object SketchSearchRepository {
                             subjectSeries,
                             lineArtFilter = true,
                             maxCount = 16,
-                            thumbW = 600,
+                            thumbW = 320,
                             fast = true
                         )
                     }
@@ -997,35 +883,25 @@ object SketchSearchRepository {
                             subjectSeries,
                             lineArtFilter = false,
                             maxCount = 16,
-                            thumbW = 600,
+                            thumbW = 320,
                             fast = true
                         )
                     }
 
-                    val ranked = mergeAndRankCandidates(candidates).take(12)
+                    val ranked = mergeAndRankCandidates(candidates).take(10)
                     for (cand in ranked) {
                         val previewUrl = cand.thumbUrl.ifEmpty { cand.fullUrl }
-                        val raw = fetchBitmapFromUrl(previewUrl, maxDim = 640, fast = true) ?: continue
-                        if (raw.width < 150 || raw.height < 150) continue
+                        val raw = fetchBitmapFromUrl(previewUrl, maxDim = 320, fast = true) ?: continue
+                        if (raw.width < 75 || raw.height < 75) continue
                         val ratio = maxOf(raw.width, raw.height).toFloat() / minOf(raw.width, raw.height).toFloat()
-                        if (ratio > 2.8f) continue
+                        if (ratio > 3.0f) continue
                         if (!ImageProcessor.isLikelyBwDrawing(raw)) continue
                         val clean = ImageProcessor.toCleanBwSketch(raw)
-                        savePreviewMeta(
-                            ctx,
-                            key,
-                            PreviewMeta(
-                                fullUrl = cand.fullUrl,
-                                thumbUrl = cand.thumbUrl,
-                                pageUrl = cand.pageUrl,
-                                width = clean.width,
-                                height = clean.height
-                            )
-                        )
+                        previewUrlCache[key] = cand.fullUrl to cand.thumbUrl
                         result = clean
                         diskWriteExecutor.execute {
                             try {
-                                FileOutputStream(cacheFile).use { clean.compress(Bitmap.CompressFormat.PNG, 92, it) }
+                                FileOutputStream(cacheFile).use { clean.compress(Bitmap.CompressFormat.PNG, 90, it) }
                             } catch (_: Throwable) {}
                         }
                         break
@@ -1052,49 +928,20 @@ object SketchSearchRepository {
             return
         }
         imgExecutor.execute {
-            val cachedPreview = getCachedPreviewSync(ctx, item)
-            val meta = loadPreviewMeta(ctx, item.id)
+            val urls = previewUrlCache[item.id]
             var fullBmp: Bitmap? = null
-
-            if (meta != null) {
-                val refW = if (meta.width > 0) meta.width else (cachedPreview?.width ?: 0)
-                val refH = if (meta.height > 0) meta.height else (cachedPreview?.height ?: 0)
-                val hdThumb = buildHighResBingThumb(meta.thumbUrl)
-
-                var raw: Bitmap? = null
-                // 1. Try exact original fullUrl with aspect-ratio verification (blocks hotlink-redirected wrong photos!)
-                val candFull = fetchBitmapFromUrl(meta.fullUrl, maxDim = 1600, fast = false, referer = meta.pageUrl)
-                if (candFull != null &&
-                    candFull.width >= 200 && candFull.height >= 200 &&
-                    aspectRatioMatches(candFull, refW, refH) &&
-                    ImageProcessor.isLikelyBwDrawing(candFull)
-                ) {
-                    raw = candFull
-                }
-
-                // 2. Fall back to high-res Bing OIP thumbnail of the EXACT same image
-                if (raw == null && hdThumb.isNotEmpty()) {
-                    val candHd = fetchBitmapFromUrl(hdThumb, maxDim = 1440, fast = false)
-                    if (candHd != null && aspectRatioMatches(candHd, refW, refH, 0.25f)) {
-                        raw = candHd
-                    }
-                }
-                if (raw == null && meta.thumbUrl.isNotEmpty()) {
-                    raw = fetchBitmapFromUrl(meta.thumbUrl, maxDim = 1200, fast = true)
-                }
-
+            if (urls != null) {
+                val (fullUrl, thumbUrl) = urls
+                val hdThumb = thumbUrl.replace("&w=540", "&w=960").replace("&w=480", "&w=960")
+                    .replace("&w=320", "&w=960").replace("&w=280", "&w=960")
+                val raw = fetchBitmapFromUrl(fullUrl, maxDim = 1440, fast = false)
+                    ?: fetchBitmapFromUrl(hdThumb, maxDim = 1280, fast = true)
+                    ?: fetchBitmapFromUrl(thumbUrl, maxDim = 960, fast = true)
                 fullBmp = raw?.let {
                     val argb = if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false)
-                    ImageProcessor.enhanceLineArtForEditor(ImageProcessor.toCleanBwSketch(argb), 1280)
+                    ImageProcessor.toCleanBwSketch(argb)
                 }
             }
-
-            // NEVER run a brand-new search for a different photo if we already showed a preview to the user!
-            if (fullBmp == null && cachedPreview != null) {
-                fullBmp = ImageProcessor.enhanceLineArtForEditor(cachedPreview, 1280)
-            }
-
-            // Only search if the user tapped before any preview ever loaded
             if (fullBmp == null) {
                 val subjectChar = item.characterName.ifEmpty { item.title }
                 val subjectSeries = item.seriesName
@@ -1105,89 +952,54 @@ object SketchSearchRepository {
                     subjectSeries,
                     lineArtFilter = true,
                     maxCount = 16,
-                    thumbW = 600,
+                    thumbW = 640,
                     fast = false
                 )
                 for (cand in mergeAndRankCandidates(pool).take(8)) {
-                    val hdThumb = buildHighResBingThumb(cand.thumbUrl)
-                    val raw = fetchBitmapFromUrl(cand.fullUrl, maxDim = 1600, fast = false, referer = cand.pageUrl)
-                        ?: fetchBitmapFromUrl(hdThumb, maxDim = 1440, fast = false)
-                        ?: fetchBitmapFromUrl(cand.thumbUrl, maxDim = 1000, fast = true)
+                    val raw = fetchBitmapFromUrl(cand.fullUrl, maxDim = 1280, fast = false)
+                        ?: fetchBitmapFromUrl(cand.thumbUrl, maxDim = 960, fast = true)
                         ?: continue
-                    if (raw.width < 150 || raw.height < 150) continue
                     if (!ImageProcessor.isLikelyBwDrawing(raw)) continue
-                    val clean = ImageProcessor.toCleanBwSketch(raw)
-                    savePreviewMeta(
-                        ctx,
-                        item.id,
-                        PreviewMeta(
-                            fullUrl = cand.fullUrl,
-                            thumbUrl = cand.thumbUrl,
-                            pageUrl = cand.pageUrl,
-                            width = clean.width,
-                            height = clean.height
-                        )
-                    )
-                    previewCache.put(item.id, clean)
-                    val cacheFile = previewFile(ctx, item.id)
-                    diskWriteExecutor.execute {
-                        try {
-                            FileOutputStream(cacheFile).use { clean.compress(Bitmap.CompressFormat.PNG, 92, it) }
-                        } catch (_: Throwable) {}
-                    }
-                    fullBmp = ImageProcessor.enhanceLineArtForEditor(clean, 1280)
+                    fullBmp = ImageProcessor.toCleanBwSketch(raw)
+                    previewUrlCache[item.id] = cand.fullUrl to cand.thumbUrl
                     break
                 }
             }
-
+            if (fullBmp == null) {
+                fullBmp = getCachedPreviewSync(ctx, item)
+            }
             mainHandler.post { onLoaded(fullBmp) }
         }
     }
 
-    private fun fetchBitmapFromUrl(
-        urlStr: String,
-        maxDim: Int = 1440,
-        fast: Boolean = false,
-        referer: String = ""
-    ): Bitmap? {
+    private fun fetchBitmapFromUrl(urlStr: String, maxDim: Int = 1280, fast: Boolean = false): Bitmap? {
         if (!urlStr.startsWith("http")) return null
-        fun attempt(useReferer: Boolean): Bitmap? {
-            return try {
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = if (fast) 2800 else 5500
-                    readTimeout = if (fast) 3600 else 7000
-                    instanceFollowRedirects = true
-                    setRequestProperty("Connection", "keep-alive")
-                    setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                    )
-                    setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
-                    if (useReferer && referer.startsWith("http")) {
-                        setRequestProperty("Referer", referer)
-                    }
-                }
-                if (conn.responseCode !in 200..299) return null
-                val contentType = conn.contentType?.lowercase() ?: ""
-                if (contentType.contains("text/html") || contentType.contains("application/json")) return null
-                val bytes = conn.inputStream.use { it.readBytes() }
-                if (bytes.isEmpty()) return null
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
-                var sample = 1
-                val curMax = maxOf(opts.outWidth, opts.outHeight)
-                while (curMax / (sample * 2) >= maxDim) sample *= 2
-                val dec = BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dec)
-            } catch (_: Throwable) {
-                null
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = if (fast) 2500 else 5000
+                readTimeout = if (fast) 3300 else 6500
+                instanceFollowRedirects = true
+                setRequestProperty("Connection", "keep-alive")
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                )
             }
+            if (conn.responseCode !in 200..299) return null
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) return null
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+            var sample = 1
+            while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) sample *= 2
+            val dec = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dec)
+        } catch (_: Throwable) {
+            null
         }
-        return attempt(useReferer = referer.isNotEmpty())
-            ?: if (referer.isNotEmpty()) attempt(useReferer = false) else null
     }
 }

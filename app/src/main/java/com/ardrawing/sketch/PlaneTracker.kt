@@ -102,9 +102,9 @@ object Frames {
 }
 
 private class OneEuro1D(
-    private val minCutoff: Double = 0.95,
-    private val beta: Double = 0.095,
-    private val dCutoff: Double = 1.2
+    private val minCutoff: Double = 0.55,
+    private val beta: Double = 0.028,
+    private val dCutoff: Double = 1.0
 ) {
     private var hasPrev = false
     private var prevX = 0.0
@@ -223,13 +223,6 @@ class PlaneTracker {
         pendingRecoverH = null
     }
 
-    @Synchronized
-    fun release() {
-        stopLock()
-        prev?.release()
-        prev = null
-    }
-
     private fun clearAnchor() {
         keyframes.forEach { it.desc.release() }
         keyframes.clear()
@@ -237,19 +230,10 @@ class PlaneTracker {
 
     @Synchronized
     fun process(image: ImageProxy): Out {
-        val cur = try {
-            Frames.uprightGray(image)
-        } catch (_: Throwable) {
-            return Out(outH.copyOf(), image.width.coerceAtLeast(1), image.height.coerceAtLeast(1), false)
-        }
+        val cur = Frames.uprightGray(image)
         val w = cur.cols()
         val h = cur.rows()
-        if (w <= 0 || h <= 0) {
-            cur.release()
-            return Out(outH.copyOf(), 1, 1, false)
-        }
         var good = true
-        try {
 
         if (locked) {
             if (takeAnchor || keyframes.isEmpty()) {
@@ -347,10 +331,6 @@ class PlaneTracker {
         prev?.release()
         prev = cur
         return Out(outH.copyOf(), w, h, good)
-        } catch (_: Throwable) {
-            cur.release()
-            return Out(outH.copyOf(), w, h, false)
-        }
     }
 
     private fun captureKeyFrame(
@@ -665,28 +645,25 @@ class PlaneTracker {
 
         val trg = arrayOf(pt(rawH, 0.0, 0.0), pt(rawH, w, 0.0), pt(rawH, w, h), pt(rawH, 0.0, h))
 
-        val curPts = smoothPts
-        val activePts: Array<Point>
-        if (snap || curPts == null) {
+        if (snap || smoothPts == null) {
             for (i in 0..3) {
                 filterX[i].reset(trg[i].x)
                 filterY[i].reset(trg[i].y)
             }
             smoothPts = trg
-            activePts = trg
         } else {
             val filtered = Array(4) { i ->
                 Point(filterX[i].filter(trg[i].x, dt), filterY[i].filter(trg[i].y, dt))
             }
-            val moveMax = (0..3).maxOf { hypot(filtered[it].x - curPts[it].x, filtered[it].y - curPts[it].y) }
-            // Ultra-responsive sub-pixel threshold for instant distance zoom & rock-solid anchor lock
-            if (moveMax < 0.12) return
-            for (i in 0..3) curPts[i] = filtered[i]
-            activePts = curPts
+            val cur = smoothPts!!
+            val moveMax = (0..3).maxOf { hypot(filtered[it].x - cur[it].x, filtered[it].y - cur[it].y) }
+            // Sub-pixel still deadband prevents micro-jitter while keeping fast motion completely fluid
+            if (moveMax < 0.35) return
+            for (i in 0..3) cur[i] = filtered[i]
         }
 
         val s4 = MatOfPoint2f(Point(0.0, 0.0), Point(w, 0.0), Point(w, h), Point(0.0, h))
-        val d4 = MatOfPoint2f(*activePts)
+        val d4 = MatOfPoint2f(*smoothPts!!)
         val sm = Imgproc.getPerspectiveTransform(s4, d4)
         val d = DoubleArray(9)
         sm.get(0, 0, d)

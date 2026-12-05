@@ -107,8 +107,6 @@ class MainActivity : ComponentActivity() {
     private val editHistory = ArrayList<Bitmap>()
     private var bgRemoved = false
     private var isProcessingBg = false
-    private var editorSessionId = 0
-    private val gallerySeq = java.util.concurrent.atomic.AtomicInteger(0)
     private var isColorPickMode = false
     private var pickedColor: Int? = null
     private var colorTolerance = 38
@@ -143,16 +141,6 @@ class MainActivity : ComponentActivity() {
     private var activePopupDismiss: (() -> Unit)? = null
     @Volatile
     private var isDownloadingOnlineImage = false
-    private val adCheckExecutor = Executors.newSingleThreadExecutor()
-    private var adBlockerDialog: android.app.Dialog? = null
-    private var lastAdBlockerCheckMs = 0L
-    @Volatile
-    private var isCheckingAdBlocker = false
-    @Volatile
-    private var isAdBlockerLocked = false
-    private var lastAdBlockerStatus: AdBlockerStatus? = null
-    private var adFreeTopTimerTv: TextView? = null
-    private var adFreeTimerRunnable: Runnable? = null
 
     private fun safeTop(): Int = maxOf(insetTop, dp(16))
     private fun safeBottom(): Int = maxOf(insetBottom, dp(10))
@@ -176,18 +164,13 @@ class MainActivity : ComponentActivity() {
         if (ok && uri != null) handlePickedUri(uri)
     }
     private val cameraPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) showAppToast(L.t("camera_denied"), true)
+        if (!ok) Toast.makeText(this, L.t("camera_denied"), Toast.LENGTH_LONG).show()
         else if (openCameraAfterPermission) { openCameraAfterPermission = false; launchTakePhoto() }
         else showFlow(Flow.CAMERA)
     }
 
     private fun launchPhotoPicker() {
-        try {
-            pickGalleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        } catch (_: Throwable) {
-            openLightboxAfterPick = false
-            showAppToast(L.t("image_failed"), false)
-        }
+        pickGalleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -200,17 +183,8 @@ class MainActivity : ComponentActivity() {
 
         billingAds = BillingAdsManager(
             context = this,
-            onCoinsOrAdsChanged = {
-                runOnUiThread {
-                    if (billingAds.adsRemoved) {
-                        isAdBlockerLocked = false
-                        lastAdBlockerStatus = null
-                        dismissAdBlockerDialog()
-                    }
-                    if (flow == Flow.MAIN) renderMain()
-                }
-            },
-            onMessage = { msg -> runOnUiThread { showAppToast(msg, true) } }
+            onCoinsOrAdsChanged = { runOnUiThread { if (flow == Flow.MAIN) renderMain() } },
+            onMessage = { msg -> runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
         )
         try { billingAds.init() } catch (_: Throwable) {}
 
@@ -227,12 +201,6 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isAdBlockerLocked && ::billingAds.isInitialized && !billingAds.adsRemoved) {
-                    lastAdBlockerStatus?.let {
-                        if (adBlockerDialog?.isShowing != true) showAdBlockerDialog(it)
-                    } ?: checkAdBlockerIfNeeded(force = true)
-                    return
-                }
                 activePopupDismiss?.let {
                     it.invoke()
                     return
@@ -362,16 +330,6 @@ class MainActivity : ComponentActivity() {
         }
         ViewCompat.requestApplyInsets(root)
 
-        if (::billingAds.isInitialized && !billingAds.adsRemoved) {
-            adCheckExecutor.execute {
-                val preStatus = try { AdBlockerGuard.detect(applicationContext) } catch (_: Throwable) { AdBlockerStatus(false) }
-                if (preStatus.isBlocked && !billingAds.adsRemoved) {
-                    isAdBlockerLocked = true
-                    lastAdBlockerStatus = preStatus
-                }
-            }
-        }
-
         var p = 1
         handler.postDelayed(object : Runnable {
             override fun run() {
@@ -400,7 +358,7 @@ class MainActivity : ComponentActivity() {
     private fun startSessionTimer(targetTv: TextView) {
         stopSessionTimer()
         sessionSeconds = 0
-        fun fmt(sec: Int): String = String.format(java.util.Locale.US, "%02d:%02d", sec / 60, sec % 60)
+        fun fmt(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
         targetTv.text = fmt(0)
         val r = object : Runnable {
             override fun run() {
@@ -438,14 +396,6 @@ class MainActivity : ComponentActivity() {
             Flow.LIGHTBOX -> renderLightbox()
             Flow.CONGRATS -> renderCongrats()
             Flow.SPLASH -> showSplash()
-        }
-        if (target != Flow.SPLASH) {
-            if (isAdBlockerLocked && ::billingAds.isInitialized && !billingAds.adsRemoved) {
-                lastAdBlockerStatus?.let {
-                    if (adBlockerDialog?.isShowing != true) showAdBlockerDialog(it)
-                }
-            }
-            checkAdBlockerIfNeeded(force = (target == Flow.MAIN || isAdBlockerLocked))
         }
     }
 
@@ -522,49 +472,23 @@ class MainActivity : ComponentActivity() {
         }
         topBar.addView(titleStack, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
 
-        stopAdFreeTimer()
-        if (billingAds.permanentAdsRemoved) {
+        if (billingAds.adsRemoved) {
             val shieldPill = StudioIcons.iconPill(
                 context = this,
-                iconType = StudioIcons.Type.CROWN,
-                label = "VIP",
+                iconType = if (billingAds.permanentAdsRemoved) StudioIcons.Type.CROWN else StudioIcons.Type.SHIELD,
+                label = if (billingAds.permanentAdsRemoved) "VIP" else "PRO",
                 textColor = Color.WHITE,
                 iconColor = Color.WHITE,
                 iconSizeDp = 12,
                 textSizeSp = 10.5f,
-                filled = true
+                filled = billingAds.permanentAdsRemoved
             ).apply {
                 background = UiTheme.premiumGrad(this@MainActivity, "#10B981", "#059669", 12)
                 UiTheme.applyColoredShadow(this, Color.parseColor("#10B981"), 5)
                 setPadding(dp(9), dp(4), dp(9), dp(4))
-                UiTheme.bounce(this) { UiTabs.storeCoinsTab = false; currentTab = Tab.STORE; renderMain() }
+                UiTheme.bounce(this) { currentTab = Tab.STORE; renderMain() }
             }
             topBar.addView(shieldPill, LinearLayout.LayoutParams(WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) })
-        } else if (billingAds.remainingAdFreeMillis() > 0L) {
-            val timerPill = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = UiTheme.premiumGrad(this@MainActivity, "#10B981", "#059669", 12)
-                UiTheme.applyColoredShadow(this, Color.parseColor("#10B981"), 5)
-                setPadding(dp(9), dp(4), dp(9), dp(4))
-                addView(
-                    StudioIcons.imageView(this@MainActivity, StudioIcons.Type.TIMER, 13, Color.WHITE),
-                    LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(4) }
-                )
-                val tv = TextView(this@MainActivity).apply {
-                    text = UiTabs.formatAdFreeCountdown(billingAds.remainingAdFreeMillis())
-                    fontFeatureSettings = "tnum"
-                    textSize = 11.5f
-                    UiTheme.applyDisplayFont(this, bold = true)
-                    setTextColor(Color.WHITE)
-                    maxLines = 1
-                }
-                adFreeTopTimerTv = tv
-                addView(tv)
-                UiTheme.bounce(this) { UiTabs.storeCoinsTab = false; currentTab = Tab.STORE; renderMain() }
-            }
-            topBar.addView(timerPill, LinearLayout.LayoutParams(WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) })
-            adFreeTopTimerTv?.let { startAdFreeTimer(it) }
         }
 
         val coinWalletPill = StudioIcons.iconPill(
@@ -612,6 +536,12 @@ class MainActivity : ComponentActivity() {
         }
         UiTheme.animatePageIn(body, 12, 220L)
         mainCol.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        if (!billingAds.adsRemoved) {
+            val adBox = FrameLayout(this).apply { setBackgroundColor(UiTheme.bg) }
+            billingAds.attachBanner(adBox)
+            mainCol.addView(adBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
 
         // Floating Capsule Studio Dock with Crisp Vector Icons
         val nav = LinearLayout(this).apply {
@@ -1055,12 +985,12 @@ class MainActivity : ComponentActivity() {
                         Samples.loadFull(this@MainActivity, local)?.let { openEditorWithBitmap(it) }
                     } else {
                         loadingClick = true
-                        showAppToast(L.t("saving_image"), false)
+                        Toast.makeText(this@MainActivity, L.t("saving_image"), Toast.LENGTH_SHORT).show()
                         SketchSearchRepository.loadFullForEditor(this@MainActivity, item) { bmp ->
                             loadingClick = false
                             if (isFinishing || isDestroyed) return@loadFullForEditor
                             if (bmp != null) openEditorWithBitmap(bmp)
-                            else showAppToast(L.t("no_sketches_found"), false)
+                            else Toast.makeText(this@MainActivity, L.t("no_sketches_found"), Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -1338,8 +1268,8 @@ class MainActivity : ComponentActivity() {
             settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
             addJavascriptInterface(object {
                 @JavascriptInterface
-                fun onImageTapped(fullUrl: String, thumbUrl: String, refererUrl: String, imgW: Int, imgH: Int) {
-                    saveOnlineImageAndDraw(fullUrl, thumbUrl, refererUrl, imgW, imgH)
+                fun onImageTapped(fullUrl: String, thumbUrl: String) {
+                    saveOnlineImageAndDraw(fullUrl, thumbUrl)
                 }
             }, "AndroidBridge")
 
@@ -1360,39 +1290,14 @@ class MainActivity : ComponentActivity() {
                             window.__bingArtHook = true;
                             document.addEventListener('click', function(e) {
                                 var el = e.target;
-                                if (!el) return;
-                                var iusc = el.closest ? el.closest('a.iusc, .iusc') : null;
-                                var gLink = el.closest ? el.closest('a[href*="imgurl="]') : null;
-                                var img = (el.tagName === 'IMG') ? el : null;
-                                if (!img && iusc) {
-                                    img = iusc.querySelector('img');
-                                }
-                                if (!img && gLink) {
-                                    img = gLink.querySelector('img');
-                                }
-                                if (!img && el.closest) {
-                                    var tile = el.closest('.imgpt, .iuscp, .mimg, .img_cont');
-                                    if (tile) {
-                                        var imgs = tile.querySelectorAll('img');
-                                        if (imgs && imgs.length === 1) img = imgs[0];
-                                    }
-                                }
-                                if (!iusc && img && img.closest) {
-                                    iusc = img.closest('a.iusc, .iusc');
-                                    if (!iusc) {
-                                        var holder = img.closest('.imgpt, .iuscp');
-                                        if (holder) iusc = holder.querySelector('a.iusc, .iusc');
-                                    }
-                                }
+                                var link = el && el.closest ? el.closest('a.iusc') : null;
+                                var gLink = el && el.closest ? el.closest('a[href*="imgurl="]') : null;
+                                var img = (el && el.tagName === 'IMG') ? el : (el && el.closest ? el.closest('a,div')?.querySelector('img') : null);
                                 var fullUrl = '';
-                                var mThumb = '';
-                                var referer = '';
-                                if (iusc) {
+                                if (link) {
                                     try {
-                                        var m = JSON.parse(iusc.getAttribute('m') || '{}');
+                                        var m = JSON.parse(link.getAttribute('m') || '{}');
                                         if (m.murl) fullUrl = m.murl;
-                                        if (m.turl) mThumb = m.turl;
-                                        if (m.purl) referer = m.purl;
                                     } catch(err) {}
                                 } else if (gLink) {
                                     try {
@@ -1400,14 +1305,11 @@ class MainActivity : ComponentActivity() {
                                         fullUrl = u.searchParams.get('imgurl') || '';
                                     } catch(err) {}
                                 }
-                                var domThumb = (img && (img.getAttribute('data-src') || img.getAttribute('data-iurl') || img.currentSrc || img.src)) || '';
-                                var thumbUrl = mThumb || domThumb;
-                                var w = img ? (img.naturalWidth || img.clientWidth || 0) : 0;
-                                var h = img ? (img.naturalHeight || img.clientHeight || 0) : 0;
-                                if ((fullUrl || thumbUrl) && (!img || (w >= 60 && h >= 60))) {
+                                var thumbUrl = (img && (img.getAttribute('data-src') || img.getAttribute('data-iurl') || img.currentSrc || img.src)) || '';
+                                if ((fullUrl || thumbUrl) && (!img || (img.naturalWidth > 55 && img.naturalHeight > 55))) {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    AndroidBridge.onImageTapped(fullUrl, thumbUrl, referer, Math.round(w), Math.round(h));
+                                    AndroidBridge.onImageTapped(fullUrl, thumbUrl);
                                 }
                             }, true);
                         })();
@@ -1427,7 +1329,7 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
-    private fun decodeBytesBounded(bytes: ByteArray, maxDimPx: Int = 1600): Bitmap? {
+    private fun decodeBytesBounded(bytes: ByteArray, maxDimPx: Int = 1440): Bitmap? {
         if (bytes.isEmpty()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -1446,94 +1348,46 @@ class MainActivity : ComponentActivity() {
         } else raw
     }
 
-    private fun decodeRemoteImage(src: String, referer: String = ""): Bitmap? {
+    private fun decodeRemoteImage(src: String): Bitmap? {
         if (src.isEmpty()) return null
-        if (src.startsWith("data:image")) {
-            return try {
+        return try {
+            if (src.startsWith("data:image")) {
                 val bytes = Base64.decode(src.substringAfter("base64,", ""), Base64.DEFAULT)
-                decodeBytesBounded(bytes, 1600)
-            } catch (_: Throwable) { null }
-        }
-        if (!src.startsWith("http")) return null
-        fun attempt(useReferer: Boolean): Bitmap? {
-            return try {
-                val conn = (URL(src).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 8500
-                    instanceFollowRedirects = true
-                    setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                    )
-                    setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
-                    if (useReferer && referer.startsWith("http")) {
-                        setRequestProperty("Referer", referer)
-                    }
-                }
-                if (conn.responseCode !in 200..299) return null
-                val ct = conn.contentType?.lowercase() ?: ""
-                if (ct.contains("text/html") || ct.contains("application/json")) return null
+                decodeBytesBounded(bytes)
+            } else if (src.startsWith("http")) {
+                val conn = URL(src).openConnection() as HttpURLConnection
+                conn.connectTimeout = 6000; conn.readTimeout = 8000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
                 val bytes = conn.inputStream.use { it.readBytes() }
-                decodeBytesBounded(bytes, 1600)
-            } catch (_: Throwable) { null }
-        }
-        return attempt(useReferer = referer.isNotEmpty())
-            ?: if (referer.isNotEmpty()) attempt(useReferer = false) else null
+                decodeBytesBounded(bytes)
+            } else null
+        } catch (_: Throwable) { null }
     }
 
-    private fun buildHdBingThumbUrl(thumbUrl: String): String {
-        if (thumbUrl.isEmpty()) return ""
-        val base = thumbUrl.substringBefore("&w=").substringBefore("&h=")
-        return if (base.contains("bing.net") || base.contains("mm.bing.net")) {
-            "$base&w=1200&rs=1&pid=ImgDetMain"
-        } else {
-            thumbUrl
-        }
-    }
-
-    private fun saveOnlineImageAndDraw(
-        fullUrl: String,
-        thumbUrl: String,
-        refererUrl: String = "",
-        thumbW: Int = 0,
-        thumbH: Int = 0
-    ) {
+    private fun saveOnlineImageAndDraw(fullUrl: String, thumbUrl: String) {
         if (isDownloadingOnlineImage) return
         isDownloadingOnlineImage = true
-        runOnUiThread { showAppToast(L.t("saving_image"), false) }
+        runOnUiThread { Toast.makeText(this, L.t("saving_image"), Toast.LENGTH_SHORT).show() }
         ioExecutor.execute {
             try {
-                var bmp: Bitmap? = null
-                val candFull = decodeRemoteImage(fullUrl, refererUrl)
-                if (candFull != null && candFull.width >= 120 && candFull.height >= 120) {
-                    val ratioOk = if (thumbW > 0 && thumbH > 0) {
-                        val r1 = candFull.width.toFloat() / candFull.height.toFloat()
-                        val r2 = thumbW.toFloat() / thumbH.toFloat()
-                        kotlin.math.abs(r1 - r2) / maxOf(r1, r2) <= 0.25f
-                    } else true
-                    if (ratioOk) bmp = candFull
-                }
-                if (bmp == null) {
-                    val hdThumb = buildHdBingThumbUrl(thumbUrl)
-                    bmp = decodeRemoteImage(hdThumb) ?: decodeRemoteImage(thumbUrl)
-                }
+                val bmp = decodeRemoteImage(fullUrl) ?: decodeRemoteImage(thumbUrl)
                 if (bmp != null) {
                     val argb = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
                     val clean = if (ImageProcessor.isLikelyBwDrawing(argb)) {
-                        ImageProcessor.enhanceLineArtForEditor(ImageProcessor.toCleanBwSketch(argb), 1280)
+                        ImageProcessor.toCleanBwSketch(argb)
                     } else {
                         argb
                     }
                     saveToGallery(clean, "Bing")
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
+                        if (!isFinishing && !isDestroyed && flow == Flow.BROWSER) {
                             destroyWebView()
                             openEditorWithBitmap(clean)
                         }
                     }
                 } else {
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) showAppToast(L.t("import_fail"), false)
+                        if (!isFinishing && !isDestroyed) Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show()
                     }
                 }
             } finally {
@@ -1649,13 +1503,7 @@ class MainActivity : ComponentActivity() {
         })
         card.addView(
             UiTheme.studioGradientAction(this, StudioIcons.Type.FOLDER, L.t("choose_file"), "#3B82F6", "#2563EB", 16) {
-                dismiss {
-                    try {
-                        pickAnyFileLauncher.launch("*/*")
-                    } catch (_: Throwable) {
-                        showAppToast(L.t("import_fail"), false)
-                    }
-                }
+                dismiss { pickAnyFileLauncher.launch("*/*") }
             },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(52)).apply { bottomMargin = dp(10) }
         )
@@ -1688,7 +1536,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton(L.t("import_photo")) { _, _ ->
                 val urlStr = inp.text.toString().trim()
                 if (urlStr.startsWith("http")) downloadFromLink(urlStr)
-                else showAppToast(L.t("import_fail"), false)
+                else Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show()
             }.setNegativeButton(L.t("cancel"), null).show()
     }
 
@@ -1698,8 +1546,8 @@ class MainActivity : ComponentActivity() {
                 val conn = URL(urlStr).openConnection() as HttpURLConnection
                 conn.connectTimeout = 10000; conn.readTimeout = 15000
                 conn.inputStream.use { importStream(it, urlStr.lowercase().contains(".zip")) }
-                runOnUiThread { showAppToast(L.t("import_ok"), false); if (flow == Flow.MAIN) renderMain() }
-            } catch (_: Exception) { runOnUiThread { showAppToast(L.t("import_fail"), true) } }
+                runOnUiThread { Toast.makeText(this, L.t("import_ok"), Toast.LENGTH_SHORT).show(); if (flow == Flow.MAIN) renderMain() }
+            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_LONG).show() } }
         }
     }
 
@@ -1708,53 +1556,23 @@ class MainActivity : ComponentActivity() {
             try {
                 val isZip = (contentResolver.getType(uri)?.lowercase()?.contains("zip") == true) || uri.toString().lowercase().endsWith(".zip")
                 contentResolver.openInputStream(uri)?.use { importStream(it, isZip) }
-                runOnUiThread { showAppToast(L.t("import_ok"), false); if (flow == Flow.MAIN) renderMain() }
-            } catch (_: Exception) { runOnUiThread { showAppToast(L.t("import_fail"), true) } }
+                runOnUiThread { Toast.makeText(this, L.t("import_ok"), Toast.LENGTH_SHORT).show(); if (flow == Flow.MAIN) renderMain() }
+            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_LONG).show() } }
         }
-    }
-
-    private fun readStreamCapped(stream: InputStream, maxBytes: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val n = stream.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxBytes) throw IllegalArgumentException("File too large")
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
     }
 
     private fun importStream(stream: InputStream, isZip: Boolean) {
-        val bytes = readStreamCapped(stream, 25 * 1024 * 1024)
-        if (bytes.isEmpty()) throw IllegalArgumentException("Empty stream")
+        val bytes = stream.readBytes()
         if (isZip || (bytes.size > 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte())) {
-            var importedCount = 0
             ZipInputStream(bytes.inputStream()).use { zis ->
                 var entry = zis.nextEntry
-                while (entry != null && importedCount < 40) {
-                    if (!entry.isDirectory && !entry.name.startsWith("__MACOSX/") && !entry.name.contains("..")) {
-                        val entryBytes = try {
-                            readStreamCapped(zis, 12 * 1024 * 1024)
-                        } catch (_: Throwable) {
-                            ByteArray(0)
-                        }
-                        if (entryBytes.isNotEmpty()) {
-                            decodeBytesBounded(entryBytes, 1600)?.let { bmp ->
-                                saveToGallery(bmp, "ZIP")
-                                importedCount++
-                            }
-                        }
-                    }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory) { BitmapFactory.decodeStream(zis)?.let { saveToGallery(it, "ZIP") } }
+                    zis.closeEntry(); entry = zis.nextEntry
                 }
             }
-            if (importedCount == 0) throw IllegalArgumentException("No images in ZIP")
         } else {
-            val b = decodeBytesBounded(bytes, 1600) ?: throw IllegalArgumentException("Invalid image")
+            val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IllegalArgumentException()
             saveToGallery(b, "Imported")
         }
     }
@@ -1780,14 +1598,12 @@ class MainActivity : ComponentActivity() {
                 val shareUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", cacheZip)
                 runOnUiThread {
                     UiTabs.selectedFiles.clear(); renderMain()
-                    showAppToast(L.t("export_ok"), true)
-                    try {
-                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, shareUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }, L.t("export_zip")))
-                    } catch (_: Throwable) {}
+                    Toast.makeText(this, L.t("export_ok"), Toast.LENGTH_LONG).show()
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "application/zip"; putExtra(Intent.EXTRA_STREAM, shareUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, L.t("export_zip")))
                 }
-            } catch (_: Exception) { runOnUiThread { showAppToast(L.t("import_fail"), false) } }
+            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, L.t("import_fail"), Toast.LENGTH_SHORT).show() } }
         }
     }
 
@@ -1939,8 +1755,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openEditorWithBitmap(bmp: Bitmap) {
-        editorSessionId++
-        isProcessingBg = false
         originalBitmap = bmp
         cutoutBitmap = null
         editHistory.clear()
@@ -1955,8 +1769,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openLightboxDirectly(bmp: Bitmap) {
-        editorSessionId++
-        isProcessingBg = false
         originalBitmap = bmp
         cutoutBitmap = null
         editHistory.clear()
@@ -2040,9 +1852,9 @@ class MainActivity : ComponentActivity() {
             val active = if (bgRemoved && cutoutBitmap != null) cutoutBitmap else originalBitmap
             if (active != null) {
                 saveToGallery(active, L.t("art_prefix"))
-                showAppToast(L.t("import_ok"), false)
+                Toast.makeText(this, L.t("import_ok"), Toast.LENGTH_SHORT).show()
             } else {
-                showAppToast(L.t("need_image"), false)
+                Toast.makeText(this, L.t("need_image"), Toast.LENGTH_SHORT).show()
             }
         }
         topRow.addView(saveGalleryBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
@@ -2291,15 +2103,10 @@ class MainActivity : ComponentActivity() {
         UiTheme.bounce(autoBgBtn) {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
-            val reqSession = editorSessionId
             isProcessingBg = true; isColorPickMode = false; sync()
             ImageProcessor.removeBackgroundAsync(cur) { res ->
                 runOnUiThread {
-                    if (reqSession != editorSessionId) return@runOnUiThread
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
-                        isProcessingBg = false
-                        return@runOnUiThread
-                    }
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
                     applyProcessed(res)
                 }
             }
@@ -2308,15 +2115,10 @@ class MainActivity : ComponentActivity() {
         UiTheme.bounce(keepLinesBtn) {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
-            val reqSession = editorSessionId
             isProcessingBg = true; isColorPickMode = false; sync()
-            ImageProcessor.extractInkLinesAsync(cur, sensitivity = 46) { res ->
+            ImageProcessor.extractInkLinesAsync(cur, sensitivity = 58) { res ->
                 runOnUiThread {
-                    if (reqSession != editorSessionId) return@runOnUiThread
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
-                        isProcessingBg = false
-                        return@runOnUiThread
-                    }
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
                     applyProcessed(res)
                 }
             }
@@ -2325,16 +2127,11 @@ class MainActivity : ComponentActivity() {
         UiTheme.bounce(bwSketchBtn) {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
-            val reqSession = editorSessionId
             isProcessingBg = true; isColorPickMode = false; sync()
             ioExecutor.execute {
                 val res = try { ImageProcessor.toCleanBwSketch(cur) } catch (_: Throwable) { cur }
                 runOnUiThread {
-                    if (reqSession != editorSessionId) return@runOnUiThread
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
-                        isProcessingBg = false
-                        return@runOnUiThread
-                    }
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
                     applyProcessed(res)
                 }
             }
@@ -2373,15 +2170,10 @@ class MainActivity : ComponentActivity() {
             if (isProcessingBg) return@bounce
             val cur = activeEditBitmap() ?: return@bounce
             val target = pickedColor ?: return@bounce
-            val reqSession = editorSessionId
             isProcessingBg = true; sync()
             ImageProcessor.removePickedColorAsync(cur, target, colorTolerance) { res ->
                 runOnUiThread {
-                    if (reqSession != editorSessionId) return@runOnUiThread
-                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) {
-                        isProcessingBg = false
-                        return@runOnUiThread
-                    }
+                    if (isFinishing || isDestroyed || flow != Flow.EDITOR) return@runOnUiThread
                     pickedColor = null
                     pickedTouchX = -1f
                     pickedTouchY = -1f
@@ -2524,7 +2316,7 @@ class MainActivity : ComponentActivity() {
             c1 = "#10B981",
             c2 = "#059669"
         ) {
-            if (originalBitmap == null) showAppToast(L.t("need_image"), false)
+            if (originalBitmap == null) Toast.makeText(this, L.t("need_image"), Toast.LENGTH_SHORT).show()
             else if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 brightnessPercent = brightnessPercent.coerceIn(10, 100)
                 showFlow(Flow.CAMERA)
@@ -2677,18 +2469,11 @@ class MainActivity : ComponentActivity() {
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
-        val initialCamBmp = activeBmp
         topPill.addView(
             pillIconBtn(StudioIcons.Type.FLIP_H, Color.WHITE, desc = "Flip") { _, _ ->
-                if (activeBmp.isRecycled) return@pillIconBtn
-                val prev = activeBmp
                 val m = Matrix().apply { postScale(-1f, 1f) }
-                val flipped = Bitmap.createBitmap(prev, 0, 0, prev.width, prev.height, m, true)
-                activeBmp = flipped
+                activeBmp = Bitmap.createBitmap(activeBmp, 0, 0, activeBmp.width, activeBmp.height, m, true)
                 overlay.setBitmap(activeBmp, resetPos = false)
-                if (prev !== initialCamBmp && prev !== flipped && !prev.isRecycled) {
-                    prev.recycle()
-                }
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
@@ -2709,43 +2494,6 @@ class MainActivity : ComponentActivity() {
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
-        // Slot #4 (swapped with Hide): Hide / Show Controls button
-        val hideBtn = FrameLayout(this).apply {
-            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 16, glassStroke)
-            minimumWidth = dp(52)
-            setPadding(dp(12), 0, dp(12), 0)
-            contentDescription = L.t("hide_btn")
-            isClickable = true
-            isFocusable = true
-        }
-        val hideTv = TextView(this).apply {
-            text = L.t("hide_btn")
-            textSize = 12.5f
-            UiTheme.applyDisplayFont(this, true)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-
-        fun setControlsVisible(show: Boolean) {
-            controlsHidden = !show
-            val vis = if (show) View.VISIBLE else View.GONE
-            topPill.visibility = vis; bottomCard.visibility = vis
-            overlay.setGuidesVisible(show)
-            hideTv.text = if (show) L.t("hide_btn") else L.t("show_btn")
-            hideBtn.animate().alpha(if (show) 1f else 0.58f).setDuration(180).start()
-        }
-        UiTheme.bounce(hideBtn) { setControlsVisible(controlsHidden) }
-
-        topPill.addView(
-            hideBtn,
-            LinearLayout.LayoutParams(WRAP_CONTENT, dp(38)).apply {
-                marginStart = dp(4)
-                marginEnd = dp(4)
-            }
-        )
-        // Slot #5 (swapped with Checkmark): Lock / Unlock button
         topPill.addView(
             pillIconBtn(StudioIcons.Type.LOCK, Color.WHITE, desc = "Lock") { wrap, iv ->
                 if (!overlay.isLocked) {
@@ -2765,6 +2513,13 @@ class MainActivity : ComponentActivity() {
                     resetPosPill.isEnabled = true
                     resetPosPill.alpha = 1f
                 }
+            },
+            LinearLayout.LayoutParams(dp(42), dp(42))
+        )
+        topPill.addView(
+            pillIconBtn(StudioIcons.Type.CHECK, Color.parseColor("#34D399"), desc = L.t("save")) { _, _ ->
+                saveToGallery(activeBmp, L.t("art_prefix")); stopCamera()
+                billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
@@ -2809,10 +2564,22 @@ class MainActivity : ComponentActivity() {
             })
         }, "#F59E0B", "#FDE047", darkSurface = true))
 
-        val camDoneBtn = buildSpecialCheckButton(sizeDp = 48, cornerDp = 24, iconDp = 24) {
-            saveToGallery(activeBmp, L.t("art_prefix")); stopCamera()
-            billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
+        val hideBtn = FrameLayout(this).apply {
+            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 24, glassStroke)
+            elevation = dp(8).toFloat()
+            minimumWidth = dp(64)
+            setPadding(dp(14), 0, dp(14), 0)
+            contentDescription = L.t("hide_btn")
         }
+        val hideTv = TextView(this).apply {
+            text = L.t("hide_btn")
+            textSize = 13f
+            UiTheme.applyDisplayFont(this, true)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
         val hintPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2834,6 +2601,16 @@ class MainActivity : ComponentActivity() {
         cameraHintView = hintTv
         cameraHintDot = hintDot
 
+        fun setControlsVisible(show: Boolean) {
+            controlsHidden = !show
+            val vis = if (show) View.VISIBLE else View.GONE
+            topPill.visibility = vis; bottomCard.visibility = vis; hintPill.visibility = vis
+            overlay.setGuidesVisible(show)
+            hideTv.text = if (show) L.t("hide_btn") else L.t("show_btn")
+            hideBtn.animate().alpha(if (show) 1f else 0.58f).setDuration(180).start()
+        }
+        UiTheme.bounce(hideBtn) { setControlsVisible(controlsHidden) }
+
         val tapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (controlsHidden) { setControlsVisible(true); return true }
@@ -2845,7 +2622,7 @@ class MainActivity : ComponentActivity() {
 
         val topBar = FrameLayout(this).apply { setPadding(dp(14), safeTop() + dp(8), dp(14), 0) }
         topBar.addView(topPill, FrameLayout.LayoutParams(WRAP_CONTENT, dp(50), Gravity.START))
-        topBar.addView(camDoneBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
+        topBar.addView(hideBtn, FrameLayout.LayoutParams(WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
 
         val hintLp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
             topMargin = safeTop() + dp(68)
@@ -2917,72 +2694,50 @@ class MainActivity : ComponentActivity() {
             return wrap
         }
 
-        // Top-Left Capsule: [Close] [Flip] [Grid] [Hide] [Lock]
-        val lbCloseBtn = pillIconBtn(StudioIcons.Type.CLOSE, Color.WHITE, desc = L.t("back")) { _, _ ->
-            if (isLightboxLocked) return@pillIconBtn
-            restoreWindowDefaults()
-            showFlow(if (originalBitmap != null) Flow.EDITOR else Flow.MAIN)
-        }
-        val initialLbBmp = activeBmp
-        val lbFlipBtn = pillIconBtn(StudioIcons.Type.FLIP_H, Color.WHITE, desc = "Flip") { _, _ ->
-            if (isLightboxLocked || activeBmp.isRecycled) return@pillIconBtn
-            val prev = activeBmp
-            val m = Matrix().apply { postScale(-1f, 1f) }
-            val flipped = Bitmap.createBitmap(prev, 0, 0, prev.width, prev.height, m, true)
-            activeBmp = flipped
-            overlay.setBitmap(activeBmp, resetPos = false)
-            if (prev !== initialLbBmp && prev !== flipped && !prev.isRecycled) {
-                prev.recycle()
-            }
-        }
-        val lbGridBtn = pillIconBtn(StudioIcons.Type.GRID, Color.WHITE, desc = "Grid") { wrap, iv ->
-            if (isLightboxLocked) return@pillIconBtn
-            overlay.cycleGridMode()
-            val on = overlay.gridEnabled
-            iv.setImageDrawable(
-                StudioIcons.icon(
-                    this,
-                    StudioIcons.Type.GRID,
-                    20,
-                    if (on) Color.parseColor("#38BDF8") else Color.WHITE
+        // Top-Left Capsule (4 actions) + Separate Lock Button (Button #5) above touch blocker
+        topPill.addView(
+            pillIconBtn(StudioIcons.Type.CLOSE, Color.WHITE, desc = L.t("back")) { _, _ ->
+                restoreWindowDefaults()
+                showFlow(if (originalBitmap != null) Flow.EDITOR else Flow.MAIN)
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44))
+        )
+        topPill.addView(
+            pillIconBtn(StudioIcons.Type.FLIP_H, Color.WHITE, desc = "Flip") { _, _ ->
+                if (isLightboxLocked) return@pillIconBtn
+                val m = Matrix().apply { postScale(-1f, 1f) }
+                activeBmp = Bitmap.createBitmap(activeBmp, 0, 0, activeBmp.width, activeBmp.height, m, true)
+                overlay.setBitmap(activeBmp, resetPos = false)
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44))
+        )
+        topPill.addView(
+            pillIconBtn(StudioIcons.Type.GRID, Color.WHITE, desc = "Grid") { wrap, iv ->
+                if (isLightboxLocked) return@pillIconBtn
+                overlay.cycleGridMode()
+                val on = overlay.gridEnabled
+                iv.setImageDrawable(
+                    StudioIcons.icon(
+                        this,
+                        StudioIcons.Type.GRID,
+                        20,
+                        if (on) Color.parseColor("#38BDF8") else Color.WHITE
+                    )
                 )
-            )
-            wrap.background = if (on) UiTheme.round(this, Color.parseColor("#3338BDF8"), 14) else null
-            showAppToast(overlay.gridModeLabel(), false)
-        }
-
-        var lightboxControlsHidden = false
-        val hideBtn = FrameLayout(this).apply {
-            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 16, glassStroke)
-            minimumWidth = dp(52)
-            setPadding(dp(10), 0, dp(10), 0)
-            contentDescription = L.t("hide_btn")
-            isClickable = true
-            isFocusable = true
-        }
-        val hideTv = TextView(this).apply {
-            text = L.t("hide_btn")
-            textSize = 12f
-            UiTheme.applyDisplayFont(this, true)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-
-        val lockBtn = FrameLayout(this).apply {
-            contentDescription = "Lock"
-            isClickable = true
-            isFocusable = true
-        }
-        val lockIv = StudioIcons.imageView(this, StudioIcons.Type.LOCK, 21, Color.WHITE)
-        lockBtn.addView(lockIv, FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER))
-
-        topPill.addView(lbCloseBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
-        topPill.addView(lbFlipBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
-        topPill.addView(lbGridBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
-        topPill.addView(hideBtn, LinearLayout.LayoutParams(WRAP_CONTENT, dp(38)).apply { marginStart = dp(3); marginEnd = dp(3) })
-        topPill.addView(lockBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
+                wrap.background = if (on) UiTheme.round(this, Color.parseColor("#3338BDF8"), 14) else null
+                Toast.makeText(this, overlay.gridModeLabel(), Toast.LENGTH_SHORT).show()
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44))
+        )
+        topPill.addView(
+            pillIconBtn(StudioIcons.Type.CHECK, Color.parseColor("#34D399"), desc = L.t("save")) { _, _ ->
+                if (isLightboxLocked) return@pillIconBtn
+                saveToGallery(activeBmp, L.t("art_prefix"))
+                restoreWindowDefaults()
+                billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44))
+        )
 
         val hintPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3115,25 +2870,52 @@ class MainActivity : ComponentActivity() {
             setOnTouchListener { _, _ -> true }
         }
 
-        // Standalone Top-Right Special Checkmark Button
-        val doneBtn = buildSpecialCheckButton(sizeDp = 48, cornerDp = 24, iconDp = 24) {
-            if (isLightboxLocked) return@buildSpecialCheckButton
-            saveToGallery(activeBmp, L.t("art_prefix"))
-            restoreWindowDefaults()
-            billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
+        // Hide Button (Text-only "Hide" / "Show" — no eye icon; hides all controls so only the sketch shows)
+        var lightboxControlsHidden = false
+        val hideBtn = FrameLayout(this).apply {
+            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 24, glassStroke)
+            elevation = dp(10).toFloat()
+            minimumWidth = dp(62)
+            setPadding(dp(14), 0, dp(14), 0)
+            contentDescription = L.t("hide_btn")
+            isClickable = true
+            isFocusable = true
         }
+        val hideTv = TextView(this).apply {
+            text = L.t("hide_btn")
+            textSize = 13f
+            UiTheme.applyDisplayFont(this, true)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
-        // Hide Button implementation (now inside topPill)
+        // Button #5: Lock / Unlock positioned ABOVE touchBlocker in Z-order so ONLY it responds while locked
+        val lockBtn = FrameLayout(this).apply {
+            background = UiTheme.round(this@MainActivity, glassFill, 24, glassStroke)
+            elevation = dp(16).toFloat()
+            contentDescription = "Lock"
+            isClickable = true
+            isFocusable = true
+        }
+        val lockIv = StudioIcons.imageView(this, StudioIcons.Type.LOCK, 22, Color.WHITE)
+        lockBtn.addView(lockIv, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+
         fun setLightboxControlsVisible(show: Boolean) {
             lightboxControlsHidden = !show
             val vis = if (show) View.VISIBLE else View.GONE
             topPill.visibility = vis
             hintPill.visibility = vis
             bottomCard.visibility = vis
-            doneBtn.visibility = vis
+            lockBtn.visibility = vis
             overlay.setGuidesVisible(show)
             hideTv.text = if (show) L.t("hide_btn") else L.t("show_btn")
-            hideBtn.animate().alpha(if (show) 1f else 0.52f).setDuration(190).start()
+            hideBtn.animate()
+                .translationX(if (show) 0f else dp(56).toFloat())
+                .alpha(if (show) 1f else 0.52f)
+                .setDuration(190)
+                .start()
         }
 
         UiTheme.bounce(hideBtn) {
@@ -3158,29 +2940,23 @@ class MainActivity : ComponentActivity() {
             if (isLightboxLocked) {
                 overlay.lock()
                 touchBlocker.visibility = View.VISIBLE
-                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.UNLOCK, 21, Color.WHITE, filled = true))
-                lockBtn.background = UiTheme.premiumGrad(this, "#10B981", "#059669", 18, Color.parseColor("#88FFFFFF"))
-                UiTheme.applyColoredShadow(lockBtn, Color.parseColor("#10B981"), 12)
+                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.UNLOCK, 22, Color.WHITE, filled = true))
+                lockBtn.background = UiTheme.premiumGrad(this, "#10B981", "#059669", 24, Color.parseColor("#88FFFFFF"))
+                UiTheme.applyColoredShadow(lockBtn, Color.parseColor("#10B981"), 16)
                 hintTv.text = L.t("lightbox_locked")
                 hintDot.background = UiTheme.round(this, Color.parseColor("#10B981"), 5)
-                lbCloseBtn.animate().alpha(0.2f).setDuration(180).start()
-                lbFlipBtn.animate().alpha(0.2f).setDuration(180).start()
-                lbGridBtn.animate().alpha(0.2f).setDuration(180).start()
-                doneBtn.animate().alpha(0.18f).setDuration(180).start()
+                topPill.animate().alpha(0.18f).setDuration(180).start()
                 bottomCard.animate().alpha(0.16f).setDuration(180).start()
                 hideBtn.animate().alpha(0.16f).setDuration(180).start()
             } else {
                 overlay.unlock()
                 touchBlocker.visibility = View.GONE
-                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.LOCK, 21, Color.WHITE))
-                lockBtn.background = null
-                lockBtn.elevation = 0f
+                lockIv.setImageDrawable(StudioIcons.icon(this, StudioIcons.Type.LOCK, 22, Color.WHITE))
+                lockBtn.background = UiTheme.round(this, glassFill, 24, glassStroke)
+                lockBtn.elevation = dp(16).toFloat()
                 hintTv.text = L.t("lightbox_hint")
                 hintDot.background = UiTheme.round(this, Color.parseColor("#FBBF24"), 5)
-                lbCloseBtn.animate().alpha(1f).setDuration(180).start()
-                lbFlipBtn.animate().alpha(1f).setDuration(180).start()
-                lbGridBtn.animate().alpha(1f).setDuration(180).start()
-                doneBtn.animate().alpha(1f).setDuration(180).start()
+                topPill.animate().alpha(1f).setDuration(180).start()
                 bottomCard.animate().alpha(1f).setDuration(180).start()
                 hideBtn.animate().alpha(if (lightboxControlsHidden) 0.52f else 1f).setDuration(180).start()
             }
@@ -3198,83 +2974,37 @@ class MainActivity : ComponentActivity() {
         val hideBtnLp = FrameLayout.LayoutParams(WRAP_CONTENT, dp(48), Gravity.TOP or Gravity.END).apply {
             setMargins(0, safeTop() + dp(9), dp(70), 0)
         }
-        val doneBtnLp = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
+        val lockBtnLp = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
             setMargins(0, safeTop() + dp(9), dp(14), 0)
         }
 
-        // Keep topPill ABOVE touchBlocker so the swapped Lock button in topPill always unlocks the screen!
         root.addView(whiteCanvas, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(topPill, topPillLp)
         root.addView(hintPill, hintLp)
         root.addView(bottomCard, bottomLp)
-        root.addView(doneBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
-            setMargins(0, safeTop() + dp(9), dp(14), 0)
-        })
+        root.addView(hideBtn, hideBtnLp)
         root.addView(touchBlocker, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        topPill.elevation = dp(16).toFloat()
-        root.addView(topPill, FrameLayout.LayoutParams(WRAP_CONTENT, dp(50), Gravity.TOP or Gravity.START).apply {
-            setMargins(dp(12), safeTop() + dp(8), 0, 0)
-        })
+        root.addView(lockBtn, lockBtnLp)
         UiTheme.animatePageIn(topPill, -14, 240L)
-        UiTheme.animatePageIn(doneBtn, -14, 240L)
+        UiTheme.animatePageIn(hideBtn, -14, 240L)
+        UiTheme.animatePageIn(lockBtn, -14, 240L)
         UiTheme.animatePageIn(hintPill, -10, 280L)
         UiTheme.animatePageIn(bottomCard, 22, 260L)
 
         applyInsetsCallback = {
-            val topPillLp = FrameLayout.LayoutParams(WRAP_CONTENT, dp(50), Gravity.TOP or Gravity.START).apply {
-                setMargins(dp(12), safeTop() + dp(8), 0, 0)
-            }
+            topPillLp.setMargins(dp(12), safeTop() + dp(8), 0, 0)
             topPill.layoutParams = topPillLp
             hintLp.topMargin = safeTop() + dp(68)
             hintPill.layoutParams = hintLp
             bottomLp.setMargins(dp(14), 0, dp(14), safeBottom() + dp(10))
             bottomCard.layoutParams = bottomLp
-            val doneLp = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
-                setMargins(0, safeTop() + dp(9), dp(14), 0)
-            }
-            doneBtn.layoutParams = doneLp
+            hideBtnLp.setMargins(0, safeTop() + dp(9), dp(70), 0)
+            hideBtn.layoutParams = hideBtnLp
+            lockBtnLp.setMargins(0, safeTop() + dp(9), dp(14), 0)
+            lockBtn.layoutParams = lockBtnLp
         }
         ViewCompat.requestApplyInsets(root)
-    }
-
-    private fun buildSpecialCheckButton(
-        sizeDp: Int,
-        cornerDp: Int,
-        iconDp: Int,
-        onTap: () -> Unit
-    ): FrameLayout {
-        val outer = FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
-            contentDescription = L.t("save")
-            isClickable = true
-            isFocusable = true
-        }
-        val badge = FrameLayout(this).apply {
-            background = UiTheme.premiumGrad(
-                this@MainActivity,
-                "#22C55E",
-                "#059669",
-                cornerDp,
-                Color.parseColor("#DDFFFFFF")
-            )
-            UiTheme.applyColoredShadow(this, Color.parseColor("#10B981"), 14)
-        }
-        val checkIv = StudioIcons.imageView(this, StudioIcons.Type.CHECK, iconDp, Color.WHITE, filled = true)
-        badge.addView(checkIv, FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER))
-
-        val sparkleDot = StudioIcons.imageView(this, StudioIcons.Type.SPARK, 12, Color.parseColor("#FEF08A"), filled = true)
-        badge.addView(
-            sparkleDot,
-            FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(3)
-                marginEnd = dp(3)
-            }
-        )
-        outer.addView(badge, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.CENTER))
-        UiTheme.attachAttentionPulse(badge, maxScale = 1.08f, durationMs = 960L)
-        UiTheme.bounce(outer) { onTap() }
-        return outer
     }
 
     private fun renderCongrats() {
@@ -3353,7 +3083,6 @@ class MainActivity : ComponentActivity() {
                         try {
                             val out = tracker.process(image); val ov = overlayView
                             if (ov != null && ov.isLocked) runOnUiThread {
-                                if (isFinishing || isDestroyed || flow != Flow.CAMERA) return@runOnUiThread
                                 ov.updateTracking(out)
                                 cameraHintView?.text = if (out.good) L.t("hint_locked") else L.t("hint_lost")
                                 cameraHintDot?.background = UiTheme.round(
@@ -3376,7 +3105,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                     }
-                } catch (_: Exception) { showAppToast(L.t("camera_error"), true) }
+                } catch (_: Exception) { Toast.makeText(this, L.t("camera_error"), Toast.LENGTH_LONG).show() }
             }, ContextCompat.getMainExecutor(this))
         }
     }
@@ -3384,65 +3113,23 @@ class MainActivity : ComponentActivity() {
     private fun stopCamera() {
         try { boundCamera?.cameraControl?.enableTorch(false) } catch (_: Exception) {}
         restoreWindowDefaults()
-        boundCamera = null; torchOn = false; tracker.release(); cameraProvider?.unbindAll()
+        boundCamera = null; torchOn = false; tracker.stopLock(); cameraProvider?.unbindAll()
         overlayView = null; cameraHintView = null; cameraHintDot = null
     }
 
     private fun launchTakePhoto() {
-        try {
-            val file = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            pendingCameraUri = uri
-            takePhotoLauncher.launch(uri)
-        } catch (_: Throwable) {
-            showAppToast(L.t("camera_error"), true)
-        }
-    }
-
-    private fun decodePickedBitmap(uri: Uri): Bitmap {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
-                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val maxS = maxOf(info.size.width, info.size.height)
-                if (maxS > 1600) {
-                    val s = 1600f / maxS
-                    d.setTargetSize(
-                        (info.size.width * s).toInt().coerceAtLeast(1),
-                        (info.size.height * s).toInt().coerceAtLeast(1)
-                    )
-                }
-            }
-        }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        while (maxDim / (sample * 2) >= 1600) sample *= 2
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val raw = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            ?: throw IllegalStateException("Decode failed")
-        val m = maxOf(raw.width, raw.height)
-        return if (m > 1600) {
-            val sc = 1600f / m
-            val scaled = Bitmap.createScaledBitmap(
-                raw,
-                (raw.width * sc).toInt().coerceAtLeast(1),
-                (raw.height * sc).toInt().coerceAtLeast(1),
-                true
-            )
-            if (scaled !== raw) raw.recycle()
-            scaled
-        } else {
-            raw
-        }
+        val file = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        pendingCameraUri = uri; takePhotoLauncher.launch(uri)
     }
 
     private fun handlePickedUri(uri: Uri) {
         try {
-            val bmp = decodePickedBitmap(uri)
+            val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val maxS = maxOf(info.size.width, info.size.height)
+                if (maxS > 1080) { val s = 1080f / maxS; d.setTargetSize((info.size.width * s).toInt().coerceAtLeast(1), (info.size.height * s).toInt().coerceAtLeast(1)) }
+            }
             val clean = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
             if (importToGalleryMode) {
                 openLightboxAfterPick = false
@@ -3454,32 +3141,26 @@ class MainActivity : ComponentActivity() {
             } else {
                 openEditorWithBitmap(clean)
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             openLightboxAfterPick = false
-            showAppToast(L.t("image_failed"), true)
+            Toast.makeText(this, L.t("image_failed"), Toast.LENGTH_LONG).show()
         }
     }
 
     private fun saveToGallery(bmp: Bitmap?, prefix: String) {
-        if (bmp == null || bmp.isRecycled) return
-        var scaled: Bitmap? = null
+        if (bmp == null) return
         try {
             val maxDim = maxOf(bmp.width, bmp.height).coerceAtLeast(1)
-            val outBmp = if (maxDim > 1600) {
-                val s = 1600f / maxDim
-                Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true).also {
-                    if (it !== bmp) scaled = it
-                }
+            val outBmp = if (maxDim > 1080) {
+                val s = 1080f / maxDim
+                Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
             } else {
                 bmp
             }
-            val name = "art_${System.currentTimeMillis()}_${gallerySeq.incrementAndGet()}.png"
+            val name = "art_${System.currentTimeMillis()}.png"
             FileOutputStream(File(galleryDir, name)).use { outBmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
             prefs.edit().putString("gname_$name", "$prefix #${galleryDir.listFiles()?.size ?: 1}").apply()
-        } catch (_: Throwable) {
-        } finally {
-            scaled?.let { if (!it.isRecycled) it.recycle() }
-        }
+        } catch (_: Exception) {}
     }
 
     private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
@@ -3490,187 +3171,29 @@ class MainActivity : ComponentActivity() {
 
     private fun dp(v: Int): Int = UiTheme.dp(this, v)
 
-    private fun showAppToast(msg: String, long: Boolean = false) {
-        UiTheme.showAppToast(this, msg, long, adBlockerDialog)
-    }
-
-    private fun checkAdBlockerIfNeeded(force: Boolean, manualButton: TextView? = null) {
-        if (isFinishing || isDestroyed) return
-        if (!::billingAds.isInitialized || billingAds.adsRemoved) {
-            isAdBlockerLocked = false
-            lastAdBlockerStatus = null
-            dismissAdBlockerDialog()
-            return
-        }
-        if (flow == Flow.SPLASH) return
-        val now = System.currentTimeMillis()
-        if (!force && (adBlockerDialog?.isShowing == true || now - lastAdBlockerCheckMs < 8_000L)) return
-        if (isCheckingAdBlocker) return
-        isCheckingAdBlocker = true
-        lastAdBlockerCheckMs = now
-
-        manualButton?.apply {
-            text = L.t("adblock_checking")
-            isEnabled = false
-        }
-
-        adCheckExecutor.execute {
-            val status = try {
-                AdBlockerGuard.detect(applicationContext)
-            } catch (_: Throwable) {
-                AdBlockerStatus(false)
-            }
-            runOnUiThread {
-                isCheckingAdBlocker = false
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                manualButton?.apply {
-                    text = L.t("adblock_check_again")
-                    isEnabled = true
-                }
-                if (billingAds.adsRemoved) {
-                    isAdBlockerLocked = false
-                    lastAdBlockerStatus = null
-                    dismissAdBlockerDialog()
-                    return@runOnUiThread
-                }
-                if (status.isBlocked) {
-                    isAdBlockerLocked = true
-                    lastAdBlockerStatus = status
-                    if (manualButton != null) {
-                        showAppToast(L.t("adblock_still_active"), false)
-                    }
-                    showAdBlockerDialog(status)
-                } else {
-                    val wasLocked = isAdBlockerLocked || adBlockerDialog?.isShowing == true
-                    isAdBlockerLocked = false
-                    lastAdBlockerStatus = null
-                    dismissAdBlockerDialog()
-                    if (wasLocked || manualButton != null) {
-                        showAppToast(L.t("adblock_cleared"), false)
-                        billingAds.loadAppOpen()
-                        billingAds.loadRewarded()
-                        if (flow == Flow.MAIN) renderMain()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun showAdBlockerDialog(status: AdBlockerStatus) {
-        if (isFinishing || isDestroyed) return
-        if (::billingAds.isInitialized && billingAds.adsRemoved) {
-            isAdBlockerLocked = false
-            dismissAdBlockerDialog()
-            return
-        }
-        isAdBlockerLocked = true
-        lastAdBlockerStatus = status
-        dismissAdBlockerDialog()
-        val removeAdsPack = BillingAdsManager.PACKS.first { it.isRemoveAds }
-        val priceLabel = if (::billingAds.isInitialized) billingAds.displayPrice(removeAdsPack) else removeAdsPack.priceLabel
-        val dlg = AdBlockerGuard.createNoticeDialog(
-            act = this,
-            status = status,
-            permanentAdFreePrice = priceLabel,
-            onCheckAgain = { btn -> checkAdBlockerIfNeeded(force = true, manualButton = btn) },
-            onBuyPermanentAdFree = {
-                if (::billingAds.isInitialized) {
-                    billingAds.purchase(this, removeAdsPack)
-                }
-            }
-        )
-        dlg.setOnDismissListener {
-            // If dismissed unexpectedly (e.g. OEM back gesture) while still locked, immediately re-lock.
-            if (adBlockerDialog === dlg && isAdBlockerLocked && ::billingAds.isInitialized && !billingAds.adsRemoved && !isFinishing && !isDestroyed) {
-                adBlockerDialog = null
-                handler.post {
-                    if (isAdBlockerLocked && !billingAds.adsRemoved && !isFinishing && !isDestroyed && adBlockerDialog?.isShowing != true) {
-                        showAdBlockerDialog(lastAdBlockerStatus ?: status)
-                    }
-                }
-            }
-        }
-        adBlockerDialog = dlg
-        try { dlg.show() } catch (_: Throwable) {}
-    }
-
-    private fun dismissAdBlockerDialog() {
-        val current = adBlockerDialog
-        adBlockerDialog = null
-        try { current?.dismiss() } catch (_: Throwable) {}
-    }
-
-    private fun stopAdFreeTimer() {
-        adFreeTimerRunnable?.let { handler.removeCallbacks(it) }
-        adFreeTimerRunnable = null
-        adFreeTopTimerTv = null
-    }
-
-    private fun startAdFreeTimer(targetTv: TextView) {
-        adFreeTimerRunnable?.let { handler.removeCallbacks(it) }
-        val r = object : Runnable {
-            override fun run() {
-                if (isFinishing || isDestroyed || !::billingAds.isInitialized || flow != Flow.MAIN) return
-                if (billingAds.permanentAdsRemoved) {
-                    stopAdFreeTimer()
-                    renderMain()
-                    return
-                }
-                val rem = billingAds.remainingAdFreeMillis()
-                if (rem > 0L) {
-                    targetTv.text = UiTabs.formatAdFreeCountdown(rem)
-                    handler.postDelayed(this, 1000L)
-                } else {
-                    stopAdFreeTimer()
-                    billingAds.loadAppOpen()
-                    billingAds.loadRewarded()
-                    renderMain()
-                    checkAdBlockerIfNeeded(force = true)
-                }
-            }
-        }
-        adFreeTimerRunnable = r
-        handler.postDelayed(r, 1000L)
-    }
-
     override fun onResume() {
         super.onResume()
         if (::billingAds.isInitialized) {
+            billingAds.resumeBanner()
             if (flow == Flow.MAIN) {
-                val tv = adFreeTopTimerTv
-                if (tv != null && !billingAds.permanentAdsRemoved) {
-                    val rem = billingAds.remainingAdFreeMillis()
-                    if (rem > 0L) {
-                        tv.text = UiTabs.formatAdFreeCountdown(rem)
-                        startAdFreeTimer(tv)
-                    } else {
-                        stopAdFreeTimer()
-                        renderMain()
-                    }
-                }
-            }
-            if (flow != Flow.SPLASH) {
-                checkAdBlockerIfNeeded(force = true)
+                billingAds.showAppOpenOnResume(this)
             }
         }
     }
 
     override fun onPause() {
-        adFreeTimerRunnable?.let { handler.removeCallbacks(it) }
-        adFreeTimerRunnable = null
+        if (::billingAds.isInitialized) {
+            billingAds.pauseBanner()
+        }
         super.onPause()
     }
 
     override fun onDestroy() {
-        UiTheme.clearActiveToast()
-        stopAdFreeTimer()
-        dismissAdBlockerDialog()
         stopSessionTimer()
         handler.removeCallbacksAndMessages(null)
         activePopupDismiss = null
         super.onDestroy(); stopCamera(); destroyWebView(); billingAds.destroy()
         if (::analysisExecutor.isInitialized) analysisExecutor.shutdown()
         ioExecutor.shutdown()
-        adCheckExecutor.shutdown()
     }
 }

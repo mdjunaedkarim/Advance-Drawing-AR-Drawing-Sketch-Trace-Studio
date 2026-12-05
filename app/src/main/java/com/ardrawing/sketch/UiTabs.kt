@@ -43,7 +43,7 @@ object UiTabs {
 
     var selectedCat: Samples.Cat = Samples.Cat.ALL
     val selectedFiles = HashSet<String>()
-    var storeCoinsTab = true
+    private var storeCoinsTab = true
     var homeShuffleSeed: Long = System.currentTimeMillis()
 
     private fun catIcon(cat: Samples.Cat): StudioIcons.Type = when (cat) {
@@ -279,10 +279,10 @@ object UiTabs {
                     if (local != null) {
                         Samples.loadFull(act, local)?.let(onSampleClick)
                     } else {
-                        UiTheme.showAppToast(act, L.t("saving_image"))
+                        Toast.makeText(act, L.t("saving_image"), Toast.LENGTH_SHORT).show()
                         SketchSearchRepository.loadFullForEditor(act, item) { bmp ->
                             if (bmp != null) onSampleClick(bmp)
-                            else UiTheme.showAppToast(act, L.t("no_sketches_found"))
+                            else Toast.makeText(act, L.t("no_sketches_found"), Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -660,17 +660,21 @@ object UiTabs {
         }
 
         fun openTopicItem(item: CategoryCatalog.TopicItem) {
+            if (item.characterName.isNotEmpty() && item.seriesName.isNotEmpty()) {
+                onOpenCharacterGallery(item.characterName, item.seriesName)
+                return
+            }
             if (item.localSample != null) {
                 Samples.loadFull(act, item.localSample)?.let(onSampleClick)
                 return
             }
-            UiTheme.showAppToast(act, L.t("saving_image"))
+            Toast.makeText(act, L.t("saving_image"), Toast.LENGTH_SHORT).show()
             SketchSearchRepository.loadTopicFullForEditor(act, item) { bmp ->
                 if (act.isFinishing || act.isDestroyed) return@loadTopicFullForEditor
                 if (bmp != null) {
                     onSampleClick(bmp)
                 } else {
-                    UiTheme.showAppToast(act, L.t("no_sketches_found"))
+                    Toast.makeText(act, L.t("no_sketches_found"), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1011,7 +1015,7 @@ object UiTabs {
                 while (maxDim / (sample * 2) >= reqPx) sample *= 2
                 BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply {
                     inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inPreferredConfig = Bitmap.Config.RGB_565
                 })
             } catch (_: Throwable) { null }
         }
@@ -1039,7 +1043,7 @@ object UiTabs {
             textSizeSp = 14f
         ) {
             val chosen = files.filter { selectedFiles.contains(it.name) }
-            if (chosen.isEmpty()) UiTheme.showAppToast(act, L.t("select_items"))
+            if (chosen.isEmpty()) Toast.makeText(act, L.t("select_items"), Toast.LENGTH_SHORT).show()
             else onExportZip(chosen)
         }
         topBtns.addView(impBtn, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
@@ -1105,7 +1109,7 @@ object UiTabs {
                     clipRounded(this, dp(14).toFloat())
                 }
                 UiTheme.bounce(iv) {
-                    val full = decodeThumbSafe(file, 1600) ?: bmp
+                    val full = try { BitmapFactory.decodeFile(file.absolutePath) } catch (_: Throwable) { null } ?: bmp
                     if (full != null) onDraw(full)
                 }
                 imgWrap.addView(iv, FrameLayout.LayoutParams(MATCH_PARENT, cardSize - dp(16)))
@@ -1195,16 +1199,11 @@ object UiTabs {
         return col
     }
 
-    fun formatAdFreeCountdown(millis: Long): String {
-        val totalSec = ((millis + 999L) / 1000L).coerceAtLeast(0L)
-        val hrs = totalSec / 3600L
-        val mins = (totalSec % 3600L) / 60L
-        val secs = totalSec % 60L
-        return if (hrs > 0L) {
-            String.format(java.util.Locale.US, "%02d:%02d:%02d", hrs, mins, secs)
-        } else {
-            String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
-        }
+    private fun formatRemainingTime(millis: Long): String {
+        val totalMin = ((millis + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val hrs = totalMin / 60L
+        val mins = totalMin % 60L
+        return if (hrs > 0) "${hrs}h ${mins}m" else "${mins}m"
     }
 
     fun buildStore(act: Activity, billingAds: BillingAdsManager): View {
@@ -1244,65 +1243,26 @@ object UiTabs {
         heroCard.addView(heroLeft, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
         val remMillis = billingAds.remainingAdFreeMillis()
-        val isTimedActive = !billingAds.permanentAdsRemoved && remMillis > 0L
         val (statusIcon, statusText, statusBgColor) = when {
             billingAds.permanentAdsRemoved -> Triple(StudioIcons.Type.CROWN, L.t("adfree_status_perm"), Color.parseColor("#10B981"))
-            isTimedActive -> Triple(StudioIcons.Type.TIMER, formatAdFreeCountdown(remMillis), Color.parseColor("#F59E0B"))
+            remMillis > 0L -> Triple(StudioIcons.Type.TIMER, formatRemainingTime(remMillis), Color.parseColor("#F59E0B"))
             else -> Triple(StudioIcons.Type.SHIELD, L.t("adfree_status_none"), Color.parseColor("#33FFFFFF"))
         }
-        val statusTextColor = if (isTimedActive) Color.parseColor("#1E1B4B") else Color.WHITE
-        var heroTimerTv: TextView? = null
-        var bannerTimerTv: TextView? = null
-        val statusPill = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val statusTextColor = if (remMillis > 0L && !billingAds.permanentAdsRemoved) Color.parseColor("#1E1B4B") else Color.WHITE
+        val statusPill = StudioIcons.iconPill(
+            context = act,
+            iconType = statusIcon,
+            label = statusText,
+            textColor = statusTextColor,
+            iconColor = statusTextColor,
+            iconSizeDp = 13,
+            textSizeSp = 11f
+        ).apply {
             background = UiTheme.round(act, statusBgColor, 14)
             setPadding(dp(10), dp(6), dp(10), dp(6))
-            addView(
-                StudioIcons.imageView(act, statusIcon, 13, statusTextColor),
-                LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(5) }
-            )
-            val tv = TextView(act).apply {
-                text = statusText
-                fontFeatureSettings = "tnum"
-                textSize = 11.5f
-                UiTheme.applyDisplayFont(this, bold = true)
-                setTextColor(statusTextColor)
-                maxLines = 1
-            }
-            if (isTimedActive) heroTimerTv = tv
-            addView(tv)
         }
         heroCard.addView(statusPill)
         rootCol.addView(heroCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
-
-        if (isTimedActive) {
-            val timerHandler = Handler(Looper.getMainLooper())
-            val tickRunnable = object : Runnable {
-                override fun run() {
-                    if (act.isFinishing || act.isDestroyed || billingAds.permanentAdsRemoved) return
-                    val rem = billingAds.remainingAdFreeMillis()
-                    if (rem > 0L) {
-                        val txt = formatAdFreeCountdown(rem)
-                        heroTimerTv?.text = txt
-                        bannerTimerTv?.text = txt
-                        timerHandler.postDelayed(this, 1000L)
-                    } else {
-                        heroTimerTv?.text = L.t("adfree_status_none")
-                        bannerTimerTv?.text = "00:00"
-                    }
-                }
-            }
-            rootCol.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    timerHandler.removeCallbacks(tickRunnable)
-                    timerHandler.postDelayed(tickRunnable, 1000L)
-                }
-                override fun onViewDetachedFromWindow(v: View) {
-                    timerHandler.removeCallbacks(tickRunnable)
-                }
-            })
-        }
 
         // Segmented Pill Switcher
         val toggleBar = LinearLayout(act).apply {
@@ -1342,6 +1302,48 @@ object UiTabs {
             content.removeAllViews()
 
             if (storeCoinsTab) {
+                if (!billingAds.adsRemoved) {
+                    val watchAdCard = LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = UiTheme.premiumGrad(act, "#7C3AED", "#EC4899", 20, Color.parseColor("#44FFFFFF"))
+                        UiTheme.applyColoredShadow(this, Color.parseColor("#7C3AED"), 8)
+                        setPadding(dp(14), dp(13), dp(14), dp(13))
+                        val well = FrameLayout(act).apply {
+                            background = UiTheme.round(act, Color.parseColor("#2EFFFFFF"), 14)
+                            addView(
+                                StudioIcons.imageView(act, StudioIcons.Type.COIN, 24, Color.WHITE),
+                                FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+                            )
+                        }
+                        addView(well, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
+                        val tc = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+                        tc.addView(TextView(act).apply {
+                            text = L.t("watch_ad_title")
+                            textSize = 14.5f
+                            UiTheme.applyDisplayFont(this, bold = true)
+                            setTextColor(Color.WHITE)
+                        })
+                        tc.addView(TextView(act).apply {
+                            text = L.t("watch_ad_sub")
+                            textSize = 11.5f
+                            UiTheme.applyUiFont(this)
+                            setTextColor(Color.parseColor("#F5D0FE"))
+                        })
+                        addView(tc, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+                        val playBtn = TextView(act).apply {
+                            text = L.t("watch_ad_btn")
+                            textSize = 12.5f
+                            UiTheme.applyDisplayFont(this, bold = true)
+                            setTextColor(Color.parseColor("#4C1D95"))
+                            background = UiTheme.round(act, Color.parseColor("#FDE047"), 12)
+                            setPadding(dp(14), dp(9), dp(14), dp(9))
+                        }
+                        addView(playBtn)
+                        UiTheme.bounce(this) { billingAds.showRewardedForCoins(act) }
+                    }
+                    content.addView(watchAdCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
+                }
                 content.addView(TextView(act).apply {
                     text = L.t("buy_coins_title")
                     textSize = 17f
@@ -1366,7 +1368,7 @@ object UiTabs {
                     }
                     val badgeText = when (pack.coins) {
                         500 -> L.t("pass_badge_popular")
-                        20000 -> L.t("pass_badge_best")
+                        10000 -> L.t("pass_badge_best")
                         else -> null
                     }
                     val card = LinearLayout(act).apply {
@@ -1426,7 +1428,7 @@ object UiTabs {
                             setPadding(0, dp(2), 0, dp(10))
                         })
                         val buyBtn = TextView(act).apply {
-                            text = billingAds.displayPrice(pack)
+                            text = pack.priceLabel
                             fontFeatureSettings = "tnum"
                             textSize = 14f
                             UiTheme.applyDisplayFont(this, bold = true)
@@ -1438,62 +1440,9 @@ object UiTabs {
                         }
                         addView(buyBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(42)))
                     }
-                    val isSoloLast = idx == coinPacks.lastIndex && idx % 2 == 0
-                    val lp = LinearLayout.LayoutParams(if (isSoloLast) MATCH_PARENT else cardW, WRAP_CONTENT).apply {
-                        if (!isSoloLast && idx % 2 == 0) marginEnd = dp(12)
-                    }
-                    row?.addView(card, lp)
+                    row?.addView(card, LinearLayout.LayoutParams(cardW, WRAP_CONTENT).apply { if (idx % 2 == 0) marginEnd = dp(12) })
                 }
             } else {
-                bannerTimerTv = null
-                val activeRem = billingAds.remainingAdFreeMillis()
-                if (!billingAds.permanentAdsRemoved && activeRem > 0L) {
-                    val activeCard = LinearLayout(act).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = UiTheme.premiumGrad(act, "#059669", "#0D9488", 20, Color.parseColor("#44FFFFFF"))
-                        UiTheme.applyColoredShadow(this, Color.parseColor("#059669"), 7)
-                        setPadding(dp(14), dp(13), dp(14), dp(13))
-
-                        val iconWell = FrameLayout(act).apply {
-                            background = UiTheme.round(act, Color.parseColor("#2EFFFFFF"), 14)
-                            addView(
-                                StudioIcons.imageView(act, StudioIcons.Type.TIMER, 22, Color.WHITE),
-                                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
-                            )
-                        }
-                        addView(iconWell, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
-
-                        val infoCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-                        infoCol.addView(TextView(act).apply {
-                            text = L.t("adfree_timer_active_title")
-                            textSize = 14.5f
-                            UiTheme.applyDisplayFont(this, bold = true)
-                            setTextColor(Color.WHITE)
-                        })
-                        infoCol.addView(TextView(act).apply {
-                            text = L.t("adfree_timer_active_sub")
-                            textSize = 11.5f
-                            UiTheme.applyUiFont(this)
-                            setTextColor(Color.parseColor("#CCFBF1"))
-                        })
-                        addView(infoCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
-
-                        val cdTv = TextView(act).apply {
-                            text = formatAdFreeCountdown(activeRem)
-                            fontFeatureSettings = "tnum"
-                            textSize = 16f
-                            UiTheme.applyDisplayFont(this, bold = true)
-                            setTextColor(Color.parseColor("#064E3B"))
-                            background = UiTheme.round(act, Color.parseColor("#FDE047"), 12)
-                            setPadding(dp(12), dp(7), dp(12), dp(7))
-                        }
-                        bannerTimerTv = cdTv
-                        addView(cdTv)
-                    }
-                    content.addView(activeCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
-                }
-
                 content.addView(
                     UiTheme.sectionHeader(
                         act = act,
@@ -1600,7 +1549,7 @@ object UiTabs {
                     content.addView(passCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
                 }
 
-                // Permanent Ad-Free ($199.99) VIP Card
+                // Permanent Ad-Free ($499.99) VIP Card
                 val adPack = BillingAdsManager.PACKS.first { it.isRemoveAds }
                 val permDone = billingAds.permanentAdsRemoved
                 val vipCard = LinearLayout(act).apply {
@@ -1653,7 +1602,7 @@ object UiTabs {
                         UiTheme.studioGradientAction(
                             act = act,
                             icon = StudioIcons.Type.CROWN,
-                            label = "${billingAds.displayPrice(adPack)} — ${L.t("unlock_forever")}",
+                            label = "${adPack.priceLabel} — ${L.t("unlock_forever")}",
                             hex1 = "#FDE047",
                             hex2 = "#F59E0B",
                             rDp = 16,
@@ -1783,15 +1732,12 @@ object UiTabs {
         addSetting(StudioIcons.Type.INFO, L.t("about")) { openPlayStore(act) }
         addSetting(StudioIcons.Type.SHARE, L.t("share_friend")) {
             val url = "https://play.google.com/store/apps/details?id=${act.packageName}"
-            try {
-                (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
-                    ?.setPrimaryClip(ClipData.newPlainText("Link", url))
-                UiTheme.showAppToast(act, L.t("link_copied"))
-                act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, L.t("share_text"))
-                }, L.t("share_friend")))
-            } catch (_: Throwable) {}
+            (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Link", url))
+            Toast.makeText(act, L.t("link_copied"), Toast.LENGTH_SHORT).show()
+            act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, L.t("share_text"))
+            }, L.t("share_friend")))
         }
         addSetting(StudioIcons.Type.STAR, L.t("rate_us")) { openPlayStore(act) }
         addSetting(StudioIcons.Type.MAIL, L.t("feedback")) {
@@ -1924,10 +1870,8 @@ object UiTabs {
     private fun openPlayStore(act: Activity) {
         try {
             act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${act.packageName}")))
-        } catch (_: Throwable) {
-            try {
-                act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${act.packageName}")))
-            } catch (_: Throwable) {}
+        } catch (_: Exception) {
+            act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${act.packageName}")))
         }
     }
 }

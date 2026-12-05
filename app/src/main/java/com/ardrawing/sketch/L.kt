@@ -173,27 +173,7 @@ object L {
         "maintenance_title" to "Studio Under Maintenance",
         "blocked_title" to "Access Restricted",
         "blocked_message" to "Your account has been restricted by the app administrator.",
-        "feature_disabled_admin" to "This feature is currently paused by the administrator.",
-        "adblock_title" to "Ad Blocker Detected",
-        "adblock_desc" to "An ad blocker or blocking Private DNS is active on your device. Please remove or turn it off to continue using Advance Drawing Studio for free.",
-        "adblock_active_dns_label" to "Active Private DNS on Your Device",
-        "adblock_detected_label" to "Detected Ad Blocker",
-        "adblock_vpn_detected" to "VPN / Ad Blocker App Active",
-        "adblock_dns_generic" to "Private DNS / Network Ad Blocker",
-        "adblock_how_to_title" to "How to Turn Off Private DNS",
-        "adblock_step_1" to "Open your phone Settings.",
-        "adblock_step_2" to "Go to Network & internet (or Connections → More connection settings).",
-        "adblock_step_3" to "Tap Private DNS.",
-        "adblock_step_4" to "Select \"Off\" or \"Automatic\" and tap Save, then return here and tap Check Again.",
-        "adblock_vpn_note" to "Also pause or disconnect any active Ad Blocker / VPN app.",
-        "adblock_open_settings" to "Open Private DNS Settings",
-        "adblock_check_again" to "Verify & Continue",
-        "adblock_checking" to "Verifying...",
-        "adblock_still_active" to "Ad blocker / Private DNS is still active. Please turn it off to enter the app.",
-        "adblock_cleared" to "Verified! Ad blocker disabled. Welcome back.",
-        "adblock_go_adfree" to "Remove Ads Forever — {p}",
-        "adfree_timer_active_title" to "Ad-Free Mode Active",
-        "adfree_timer_active_sub" to "All ads are paused while your timer runs"
+        "feature_disabled_admin" to "This feature is currently paused by the administrator."
     )
 
     private val extraBn = mapOf(
@@ -293,27 +273,7 @@ object L {
         "maintenance_title" to "অ্যাপ আপডেট চলছে",
         "blocked_title" to "অ্যাক্সেস সীমাবদ্ধ",
         "blocked_message" to "অ্যাডমিন আপনার অ্যাকাউন্টটি সাময়িকভাবে সীমাবদ্ধ করেছেন।",
-        "feature_disabled_admin" to "এই ফিচারটি বর্তমানে অ্যাডমিন বন্ধ রেখেছেন।",
-        "adblock_title" to "অ্যাড ব্লকার চালু আছে",
-        "adblock_desc" to "আপনার ফোনে অ্যাড ব্লকার অথবা Private DNS চালু করা আছে। অ্যাপটি ফ্রিতে ব্যবহার চালিয়ে যেতে অনুগ্রহ করে অ্যাড ব্লকার বা Private DNS বন্ধ করুন।",
-        "adblock_active_dns_label" to "আপনার ফোনে চালু থাকা Private DNS",
-        "adblock_detected_label" to "শনাক্তকৃত অ্যাড ব্লকার",
-        "adblock_vpn_detected" to "VPN / অ্যাড ব্লকার অ্যাপ চালু আছে",
-        "adblock_dns_generic" to "Private DNS / নেটওয়ার্ক অ্যাড ব্লকার",
-        "adblock_how_to_title" to "Private DNS যেভাবে বন্ধ করবেন",
-        "adblock_step_1" to "ফোনের Settings (সেটিংস) ওপেন করুন।",
-        "adblock_step_2" to "Network & internet (অথবা Connections → More connection settings)-এ যান।",
-        "adblock_step_3" to "Private DNS অপশনে ট্যাপ করুন।",
-        "adblock_step_4" to "\"Off\" অথবা \"Automatic\" সিলেক্ট করে Save দিন, তারপর এখানে ফিরে এসে আবার চেক করুন।",
-        "adblock_vpn_note" to "কোনো VPN বা Ad Blocker অ্যাপ চালু থাকলে সেটিও বন্ধ করুন।",
-        "adblock_open_settings" to "সরাসরি Private DNS সেটিংস খুলুন",
-        "adblock_check_again" to "ভেরিফাই করুন",
-        "adblock_checking" to "ভেরিফাই করা হচ্ছে...",
-        "adblock_still_active" to "অ্যাড ব্লকার বা Private DNS এখনো চালু আছে। এটি বন্ধ না করলে অ্যাপে ঢোকা যাবে না।",
-        "adblock_cleared" to "ভেরিফাই সম্পন্ন! অ্যাড ব্লকার বন্ধ হয়েছে।",
-        "adblock_go_adfree" to "আজীবন অ্যাড ফ্রি কিনুন — {p}",
-        "adfree_timer_active_title" to "অ্যাড-ফ্রি সময় চালু আছে",
-        "adfree_timer_active_sub" to "টাইমার শেষ না হওয়া পর্যন্ত কোনো অ্যাড আসবে না"
+        "feature_disabled_admin" to "এই ফিচারটি বর্তমানে অ্যাডমিন বন্ধ রেখেছেন।"
     )
 
     fun t(key: String): String {

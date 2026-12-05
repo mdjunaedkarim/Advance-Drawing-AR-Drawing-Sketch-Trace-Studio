@@ -19,10 +19,6 @@ class OverlayView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
-    }
-
     private var bitmap: Bitmap? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val guideBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -210,7 +206,6 @@ class OverlayView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bmp = bitmap ?: return
-        if (bmp.isRecycled) return
         if (!initializedPlacement) resetPlacement()
 
         paint.alpha = if (isLocked && !trackingGood) (imageAlpha * 0.3f).toInt() else imageAlpha
@@ -322,10 +317,7 @@ class OverlayView @JvmOverloads constructor(
                         val clampedS = nextScale / curScale
                         userMatrix.postScale(clampedS, clampedS, midX, midY)
                     }
-                    var dRad = (ang - prevAngle).toDouble()
-                    while (dRad > Math.PI) dRad -= 2.0 * Math.PI
-                    while (dRad < -Math.PI) dRad += 2.0 * Math.PI
-                    val dDeg = Math.toDegrees(dRad).toFloat()
+                    val dDeg = Math.toDegrees((ang - prevAngle).toDouble()).toFloat()
                     userMatrix.postRotate(dDeg, midX, midY)
 
                     prevMidX = midX; prevMidY = midY; prevDist = dist; prevAngle = ang

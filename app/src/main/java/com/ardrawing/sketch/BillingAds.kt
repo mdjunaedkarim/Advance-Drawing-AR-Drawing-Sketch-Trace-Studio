@@ -5,6 +5,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
@@ -17,10 +21,11 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
@@ -51,63 +56,35 @@ class BillingAdsManager(
 ) : PurchasesUpdatedListener {
 
     companion object {
-        // Set to false when ready to switch back to real production AdMob ads
-        const val USE_TEST_ADS = true
-
-        // Production AdMob Ad Unit IDs (preserved — ONLY 2 ad placements: App Open on launch & Rewarded on drawing done)
-        const val PROD_APP_OPEN_AD_ID = "ca-app-pub-3832772126171491/6927651138"
-        const val PROD_REWARDED_INTERSTITIAL_AD_ID = "ca-app-pub-3832772126171491/7909560314"
-
-        // Google Official AdMob Test Ad Unit IDs (temporary for testing)
-        const val TEST_APP_OPEN_AD_ID = "ca-app-pub-3940256099942544/9257395921"
-        const val TEST_REWARDED_INTERSTITIAL_AD_ID = "ca-app-pub-3940256099942544/5354046379"
-
-        val APP_OPEN_AD_ID: String
-            get() = if (USE_TEST_ADS) TEST_APP_OPEN_AD_ID else PROD_APP_OPEN_AD_ID
-        val REWARDED_INTERSTITIAL_AD_ID: String
-            get() = if (USE_TEST_ADS) TEST_REWARDED_INTERSTITIAL_AD_ID else PROD_REWARDED_INTERSTITIAL_AD_ID
+        const val APP_OPEN_AD_ID = "ca-app-pub-3832772126171491/6927651138"
+        const val REWARDED_INTERSTITIAL_AD_ID = "ca-app-pub-3832772126171491/7909560314"
+        const val BANNER_AD_ID = "ca-app-pub-3832772126171491/3106544360"
 
         private const val APP_OPEN_EXPIRY_MS = 4L * 60L * 60L * 1000L
+        private const val APP_OPEN_RESUME_COOLDOWN_MS = 90_000L
 
         val PACKS = listOf(
             StorePack("coins_10", "Pocket Change", 10, "$0.10"),
             StorePack("coins_50", "Coin Pouch", 50, "$0.51"),
-            StorePack("coins_100", "Starter Pack", 100, "$1.00"),
-            StorePack("coins_101", "Starter Plus", 101, "$1.01"),
-            StorePack("coins_200", "Bronze Vault", 200, "$2.00"),
-            StorePack("coins_202", "Bronze Plus", 202, "$2.02"),
-            StorePack("coins_300", "Artist Bundle", 300, "$3.00"),
-            StorePack("coins_301", "Artist Plus", 301, "$3.01"),
-            StorePack("coins_400", "Sketch Chest", 400, "$4.00"),
-            StorePack("coins_401", "Sketch Plus", 401, "$4.01"),
-            StorePack("coins_500", "Silver Stash", 500, "$5.00"),
-            StorePack("coins_501", "Silver Plus", 501, "$5.01"),
-            StorePack("coins_600", "Studio Supply", 600, "$6.00"),
-            StorePack("coins_601", "Studio Plus", 601, "$6.01"),
-            StorePack("coins_700", "Canvas Reserve", 700, "$7.00"),
-            StorePack("coins_701", "Canvas Plus", 701, "$7.01"),
-            StorePack("coins_800", "Brush Cache", 800, "$8.00"),
-            StorePack("coins_801", "Brush Plus", 801, "$8.01"),
-            StorePack("coins_900", "Palette Fortress", 900, "$9.00"),
-            StorePack("coins_901", "Palette Plus", 901, "$9.01"),
-            StorePack("coins_1000", "Gold Reserve", 1000, "$10.00"),
-            StorePack("coins_1001", "Gold Plus", 1001, "$10.01"),
-            StorePack("coins_1500", "Pro Vault", 1500, "$15.00"),
-            StorePack("coins_1501", "Pro Plus", 1501, "$15.01"),
-            StorePack("coins_2000", "Master Treasury", 2000, "$20.00"),
-            StorePack("coins_2001", "Master Plus", 2001, "$20.01"),
-            StorePack("coins_2500", "Royal Safe", 2500, "$25.00"),
-            StorePack("coins_2501", "Royal Plus", 2501, "$25.01"),
-            StorePack("coins_3000", "Diamond Box", 3000, "$30.00"),
-            StorePack("coins_3001", "Diamond Plus", 3001, "$30.01"),
-            StorePack("coins_4000", "Titan Coffer", 4000, "$40.00"),
-            StorePack("coins_4001", "Titan Plus", 4001, "$40.01"),
-            StorePack("coins_5000", "Gallery Vault", 5000, "$50.00"),
-            StorePack("coins_5020", "Gallery Plus", 5020, "$50.20"),
+            StorePack("coins_100", "Starter Pack", 100, "$1.01"),
+            StorePack("coins_200", "Bronze Vault", 200, "$2.01"),
+            StorePack("coins_300", "Artist Bundle", 300, "$3.01"),
+            StorePack("coins_400", "Sketch Chest", 400, "$4.01"),
+            StorePack("coins_500", "Silver Stash", 500, "$5.01"),
+            StorePack("coins_600", "Studio Supply", 600, "$6.01"),
+            StorePack("coins_700", "Canvas Reserve", 700, "$7.01"),
+            StorePack("coins_800", "Brush Cache", 800, "$8.01"),
+            StorePack("coins_900", "Palette Fortress", 900, "$9.01"),
+            StorePack("coins_1000", "Gold Reserve", 1000, "$10.01"),
+            StorePack("coins_1500", "Pro Vault", 1500, "$15.01"),
+            StorePack("coins_2000", "Master Treasury", 2000, "$20.01"),
+            StorePack("coins_2500", "Royal Safe", 2500, "$25.01"),
+            StorePack("coins_3000", "Diamond Box", 3000, "$30.01"),
+            StorePack("coins_4000", "Titan Coffer", 4000, "$40.01"),
+            StorePack("coins_5000", "Gallery Vault", 5000, "$50.20"),
             StorePack("coins_7500", "Imperial Chest", 7500, "$74.99"),
             StorePack("coins_10000", "Ultimate Horde", 10000, "$99.99"),
-            StorePack("coins_20000", "Grand Sovereign", 20000, "$199.99"),
-            StorePack("remove_ads", "Permanent Ad-Free", 0, "$199.99", isRemoveAds = true)
+            StorePack("remove_ads", "Permanent Ad-Free", 0, "$499.99", isRemoveAds = true)
         )
 
         val AD_FREE_PASSES = listOf(
@@ -162,6 +139,7 @@ class BillingAdsManager(
     private var isLoadingAppOpen = false
     private var isShowingFullScreenAd = false
     private var appOpenRetryCount = 0
+    private var lastAppOpenShownMs = 0L
     private var pendingStartupShown = false
     private var pendingStartupCallback: (() -> Unit)? = null
 
@@ -169,14 +147,14 @@ class BillingAdsManager(
     private var isLoadingRewarded = false
     private var rewardedRetryCount = 0
 
+    private var cachedBannerView: AdView? = null
+    private var bannerLoaded = false
+    private var isLoadingBanner = false
+    private var bannerRetryCount = 0
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var billingClient: BillingClient? = null
-    private val productMap = ConcurrentHashMap<String, ProductDetails>()
-
-    fun displayPrice(pack: StorePack): String {
-        val pd = productMap[pack.productId]
-        return pd?.oneTimePurchaseOfferDetails?.formattedPrice ?: pack.priceLabel
-    }
+    private val productMap = HashMap<String, ProductDetails>()
 
     fun init() {
         try {
@@ -231,79 +209,107 @@ class BillingAdsManager(
 
     fun showStartupAd(activity: Activity, onFinished: () -> Unit) {
         if (adsRemoved || pendingStartupShown) { onFinished(); return }
-        val openAd = if (isAppOpenAvailable()) appOpenAd else null
-        if (openAd != null && !activity.isFinishing && !activity.isDestroyed) {
+        if (isAppOpenAvailable()) {
+            val openAd = appOpenAd!!
             pendingStartupShown = true
             pendingStartupCallback = null
             isShowingFullScreenAd = true
             openAd.fullScreenContentCallback = object : FullScreenContentCallback() {
+                override fun onAdShowedFullScreenContent() {
+                    lastAppOpenShownMs = System.currentTimeMillis()
+                }
                 override fun onAdDismissedFullScreenContent() {
                     isShowingFullScreenAd = false
                     appOpenAd = null
+                    loadAppOpen()
                     onFinished()
                 }
                 override fun onAdFailedToShowFullScreenContent(p0: AdError) {
                     isShowingFullScreenAd = false
                     appOpenAd = null
+                    loadAppOpen()
                     onFinished()
                 }
             }
-            try {
-                openAd.show(activity)
-            } catch (_: Throwable) {
-                isShowingFullScreenAd = false
-                appOpenAd = null
-                onFinished()
-            }
+            openAd.show(activity)
             return
         }
 
-        if (!isLoadingAppOpen) {
-            loadAppOpen()
-        }
-
-        var completed = false
-        val timeoutRunnable = Runnable {
-            if (!completed) {
-                completed = true
-                pendingStartupCallback = null
-                onFinished()
-            }
-        }
-        pendingStartupCallback = {
-            if (!completed) {
-                completed = true
-                mainHandler.removeCallbacks(timeoutRunnable)
-                pendingStartupCallback = null
-                val loaded = if (isAppOpenAvailable()) appOpenAd else null
-                if (loaded != null && !activity.isFinishing && !activity.isDestroyed) {
-                    pendingStartupShown = true
-                    isShowingFullScreenAd = true
-                    loaded.fullScreenContentCallback = object : FullScreenContentCallback() {
-                        override fun onAdDismissedFullScreenContent() {
-                            isShowingFullScreenAd = false
-                            appOpenAd = null
-                            onFinished()
-                        }
-                        override fun onAdFailedToShowFullScreenContent(p0: AdError) {
-                            isShowingFullScreenAd = false
-                            appOpenAd = null
-                            onFinished()
-                        }
-                    }
-                    try {
-                        loaded.show(activity)
-                    } catch (_: Throwable) {
-                        isShowingFullScreenAd = false
-                        appOpenAd = null
-                        onFinished()
-                    }
-                } else {
+        if (isLoadingAppOpen) {
+            var completed = false
+            val timeoutRunnable = Runnable {
+                if (!completed) {
+                    completed = true
+                    pendingStartupCallback = null
                     onFinished()
                 }
             }
+            pendingStartupCallback = {
+                if (!completed) {
+                    completed = true
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    pendingStartupCallback = null
+                    val loaded = if (isAppOpenAvailable()) appOpenAd else null
+                    if (loaded != null && !activity.isFinishing && !activity.isDestroyed) {
+                        pendingStartupShown = true
+                        isShowingFullScreenAd = true
+                        loaded.fullScreenContentCallback = object : FullScreenContentCallback() {
+                            override fun onAdShowedFullScreenContent() {
+                                lastAppOpenShownMs = System.currentTimeMillis()
+                            }
+                            override fun onAdDismissedFullScreenContent() {
+                                isShowingFullScreenAd = false
+                                appOpenAd = null
+                                loadAppOpen()
+                                onFinished()
+                            }
+                            override fun onAdFailedToShowFullScreenContent(p0: AdError) {
+                                isShowingFullScreenAd = false
+                                appOpenAd = null
+                                loadAppOpen()
+                                onFinished()
+                            }
+                        }
+                        loaded.show(activity)
+                    } else {
+                        onFinished()
+                    }
+                }
+            }
+            mainHandler.postDelayed(timeoutRunnable, 3500L)
+            return
         }
-        mainHandler.postDelayed(timeoutRunnable, 5000L)
+
+        loadAppOpen()
+        onFinished()
+    }
+
+    fun showAppOpenOnResume(activity: Activity) {
+        if (adsRemoved || isShowingFullScreenAd || activity.isFinishing || activity.isDestroyed) return
+        val now = System.currentTimeMillis()
+        if (lastAppOpenShownMs > 0L && (now - lastAppOpenShownMs) < APP_OPEN_RESUME_COOLDOWN_MS) return
+        if (!isAppOpenAvailable()) {
+            loadAppOpen()
+            return
+        }
+        val ad = appOpenAd ?: return
+        isShowingFullScreenAd = true
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdShowedFullScreenContent() {
+                lastAppOpenShownMs = System.currentTimeMillis()
+            }
+            override fun onAdDismissedFullScreenContent() {
+                isShowingFullScreenAd = false
+                appOpenAd = null
+                loadAppOpen()
+            }
+            override fun onAdFailedToShowFullScreenContent(p0: AdError) {
+                isShowingFullScreenAd = false
+                appOpenAd = null
+                loadAppOpen()
+            }
+        }
+        ad.show(activity)
     }
 
     fun loadRewarded() {
@@ -338,7 +344,7 @@ class BillingAdsManager(
     }
 
     fun showRewardedOnComplete(activity: Activity, onFinished: () -> Unit) {
-        if (adsRemoved || isShowingFullScreenAd || activity.isFinishing || activity.isDestroyed) { onFinished(); return }
+        if (adsRemoved || isShowingFullScreenAd) { onFinished(); return }
         val ad = rewardedInterstitialAd
         if (ad == null) {
             loadRewarded()
@@ -360,21 +366,102 @@ class BillingAdsManager(
                 onFinished()
             }
         }
-        try {
-            ad.show(activity) {
-                coins += 5
-                onCoinsOrAdsChanged()
-                onMessage(L.t("reward_coins_earned"))
-            }
-        } catch (_: Throwable) {
-            isShowingFullScreenAd = false
-            rewardedInterstitialAd = null
-            loadRewarded()
-            onFinished()
+        ad.show(activity) {
+            coins += 5
+            onCoinsOrAdsChanged()
+            onMessage(L.t("reward_coins_earned"))
         }
     }
 
-    // Strictly 2 ad placements only: Startup App Open Ad and Drawing-Completion Rewarded Interstitial Ad.
+    fun showRewardedForCoins(activity: Activity) {
+        if (adsRemoved) return
+        val ad = rewardedInterstitialAd
+        if (ad == null) {
+            rewardedRetryCount = 0
+            loadRewarded()
+            onMessage(L.t("ad_loading_try_again"))
+            return
+        }
+        isShowingFullScreenAd = true
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                isShowingFullScreenAd = false
+                rewardedInterstitialAd = null
+                loadRewarded()
+            }
+            override fun onAdFailedToShowFullScreenContent(p0: AdError) {
+                isShowingFullScreenAd = false
+                rewardedInterstitialAd = null
+                loadRewarded()
+            }
+        }
+        ad.show(activity) {
+            coins += 5
+            onCoinsOrAdsChanged()
+            onMessage(L.t("reward_coins_earned"))
+        }
+    }
+
+    private fun resolveAdaptiveBannerSize(): AdSize {
+        return try {
+            val dm = context.resources.displayMetrics
+            val widthDp = (dm.widthPixels / dm.density).toInt().coerceAtLeast(320)
+            AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
+        } catch (_: Throwable) {
+            AdSize.BANNER
+        }
+    }
+
+    fun attachBanner(container: ViewGroup) {
+        container.removeAllViews()
+        if (adsRemoved) return
+        try {
+            val adView = cachedBannerView ?: AdView(context).apply {
+                setAdSize(resolveAdaptiveBannerSize())
+                adUnitId = BANNER_AD_ID
+                adListener = object : AdListener() {
+                    override fun onAdLoaded() {
+                        bannerLoaded = true
+                        isLoadingBanner = false
+                        bannerRetryCount = 0
+                        Log.d("AdMob", "Banner loaded")
+                    }
+                    override fun onAdFailedToLoad(err: LoadAdError) {
+                        bannerLoaded = false
+                        isLoadingBanner = false
+                        Log.w("AdMob", "Banner failed: ${err.code} ${err.message}")
+                        if (bannerRetryCount < 3 && !adsRemoved) {
+                            bannerRetryCount++
+                            mainHandler.postDelayed({
+                                if (!adsRemoved && !bannerLoaded && !isLoadingBanner) {
+                                    isLoadingBanner = true
+                                    try { cachedBannerView?.loadAd(AdRequest.Builder().build()) } catch (_: Throwable) { isLoadingBanner = false }
+                                }
+                            }, 12_000L)
+                        }
+                    }
+                }
+                isLoadingBanner = true
+                loadAd(AdRequest.Builder().build())
+            }.also { cachedBannerView = it }
+
+            if (!bannerLoaded && !isLoadingBanner) {
+                isLoadingBanner = true
+                adView.loadAd(AdRequest.Builder().build())
+            }
+
+            (adView.parent as? ViewGroup)?.removeView(adView)
+            container.addView(adView, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        } catch (_: Throwable) {}
+    }
+
+    fun resumeBanner() {
+        try { cachedBannerView?.resume() } catch (_: Throwable) {}
+    }
+
+    fun pauseBanner() {
+        try { cachedBannerView?.pause() } catch (_: Throwable) {}
+    }
 
     private fun connectBilling() {
         try {
@@ -389,38 +476,23 @@ class BillingAdsManager(
                         queryProducts(); restorePurchases()
                     }
                 }
-                override fun onBillingServiceDisconnected() {
-                    mainHandler.postDelayed({ connectBilling() }, 5_000L)
-                }
+                override fun onBillingServiceDisconnected() {}
             })
         } catch (_: Throwable) {}
     }
 
     private fun queryProducts() {
         val client = billingClient ?: return
-        if (!client.isReady) return
-        val batches = PACKS.chunked(20)
-        val remaining = AtomicInteger(batches.size)
-        val loadedAny = AtomicInteger(0)
-        batches.forEach { batch ->
-            val products = batch.map {
-                QueryProductDetailsParams.Product.newBuilder()
-                    .setProductId(it.productId)
-                    .setProductType(BillingClient.ProductType.INAPP)
-                    .build()
-            }
-            val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
-            client.queryProductDetailsAsync(params) { res, result ->
-                if (res.responseCode == BillingClient.BillingResponseCode.OK) {
-                    result.productDetailsList.forEach {
-                        productMap[it.productId] = it
-                        loadedAny.incrementAndGet()
-                    }
-                }
-                if (remaining.decrementAndGet() == 0 && loadedAny.get() > 0) {
-                    onCoinsOrAdsChanged()
-                }
-            }
+        val products = PACKS.map {
+            QueryProductDetailsParams.Product.newBuilder()
+                .setProductId(it.productId)
+                .setProductType(BillingClient.ProductType.INAPP)
+                .build()
+        }
+        val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
+        client.queryProductDetailsAsync(params) { _, list ->
+            productMap.clear()
+            list.forEach { productMap[it.productId] = it }
         }
     }
 
@@ -436,7 +508,6 @@ class BillingAdsManager(
         val client = billingClient
         val pd = productMap[pack.productId]
         if (client == null || !client.isReady || pd == null) {
-            if (client == null || !client.isReady) connectBilling() else queryProducts()
             onMessage(L.t("play_pending"))
             return
         }
@@ -478,6 +549,9 @@ class BillingAdsManager(
     fun destroy() {
         mainHandler.removeCallbacksAndMessages(null)
         pendingStartupCallback = null
+        try { cachedBannerView?.destroy() } catch (_: Throwable) {}
+        cachedBannerView = null
+        bannerLoaded = false
         billingClient?.endConnection()
     }
 }

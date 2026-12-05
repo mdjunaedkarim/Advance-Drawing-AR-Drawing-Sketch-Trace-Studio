@@ -1,0 +1,7 @@
+{
+  "name": "Advance Drawing : AR Sketch & Trace Studio",
+  "description": "AR camera sketch overlay, screen lightbox tracer, and image background & line-art extractor with 125+ anime templates, 6 creative categories, gallery ZIP tools, and 28 languages.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
