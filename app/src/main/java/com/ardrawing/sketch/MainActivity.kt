@@ -1526,7 +1526,7 @@ class MainActivity : ComponentActivity() {
                     }
                     saveToGallery(clean, "Bing")
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && flow == Flow.BROWSER) {
+                        if (!isFinishing && !isDestroyed) {
                             destroyWebView()
                             openEditorWithBitmap(clean)
                         }
@@ -2709,16 +2709,40 @@ class MainActivity : ComponentActivity() {
             },
             LinearLayout.LayoutParams(dp(42), dp(42))
         )
-        // Slot #4 (swapped with Lock): Special glowing Checkmark button that invites tapping when finished
-        val camDoneBtn = buildSpecialCheckButton(sizeDp = 42, cornerDp = 16, iconDp = 21) {
-            saveToGallery(activeBmp, L.t("art_prefix")); stopCamera()
-            billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
+        // Slot #4 (swapped with Hide): Hide / Show Controls button
+        val hideBtn = FrameLayout(this).apply {
+            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 16, glassStroke)
+            minimumWidth = dp(52)
+            setPadding(dp(12), 0, dp(12), 0)
+            contentDescription = L.t("hide_btn")
+            isClickable = true
+            isFocusable = true
         }
+        val hideTv = TextView(this).apply {
+            text = L.t("hide_btn")
+            textSize = 12.5f
+            UiTheme.applyDisplayFont(this, true)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+
+        fun setControlsVisible(show: Boolean) {
+            controlsHidden = !show
+            val vis = if (show) View.VISIBLE else View.GONE
+            topPill.visibility = vis; bottomCard.visibility = vis
+            overlay.setGuidesVisible(show)
+            hideTv.text = if (show) L.t("hide_btn") else L.t("show_btn")
+            hideBtn.animate().alpha(if (show) 1f else 0.58f).setDuration(180).start()
+        }
+        UiTheme.bounce(hideBtn) { setControlsVisible(controlsHidden) }
+
         topPill.addView(
-            camDoneBtn,
-            LinearLayout.LayoutParams(dp(42), dp(42)).apply {
-                marginStart = dp(2)
-                marginEnd = dp(3)
+            hideBtn,
+            LinearLayout.LayoutParams(WRAP_CONTENT, dp(38)).apply {
+                marginStart = dp(4)
+                marginEnd = dp(4)
             }
         )
         // Slot #5 (swapped with Checkmark): Lock / Unlock button
@@ -2785,22 +2809,10 @@ class MainActivity : ComponentActivity() {
             })
         }, "#F59E0B", "#FDE047", darkSurface = true))
 
-        val hideBtn = FrameLayout(this).apply {
-            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 24, glassStroke)
-            elevation = dp(8).toFloat()
-            minimumWidth = dp(64)
-            setPadding(dp(14), 0, dp(14), 0)
-            contentDescription = L.t("hide_btn")
+        val camDoneBtn = buildSpecialCheckButton(sizeDp = 48, cornerDp = 24, iconDp = 24) {
+            saveToGallery(activeBmp, L.t("art_prefix")); stopCamera()
+            billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
         }
-        val hideTv = TextView(this).apply {
-            text = L.t("hide_btn")
-            textSize = 13f
-            UiTheme.applyDisplayFont(this, true)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
         val hintPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2822,16 +2834,6 @@ class MainActivity : ComponentActivity() {
         cameraHintView = hintTv
         cameraHintDot = hintDot
 
-        fun setControlsVisible(show: Boolean) {
-            controlsHidden = !show
-            val vis = if (show) View.VISIBLE else View.GONE
-            topPill.visibility = vis; bottomCard.visibility = vis; hintPill.visibility = vis
-            overlay.setGuidesVisible(show)
-            hideTv.text = if (show) L.t("hide_btn") else L.t("show_btn")
-            hideBtn.animate().alpha(if (show) 1f else 0.58f).setDuration(180).start()
-        }
-        UiTheme.bounce(hideBtn) { setControlsVisible(controlsHidden) }
-
         val tapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (controlsHidden) { setControlsVisible(true); return true }
@@ -2843,7 +2845,7 @@ class MainActivity : ComponentActivity() {
 
         val topBar = FrameLayout(this).apply { setPadding(dp(14), safeTop() + dp(8), dp(14), 0) }
         topBar.addView(topPill, FrameLayout.LayoutParams(WRAP_CONTENT, dp(50), Gravity.START))
-        topBar.addView(hideBtn, FrameLayout.LayoutParams(WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
+        topBar.addView(camDoneBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
 
         val hintLp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
             topMargin = safeTop() + dp(68)
@@ -2915,7 +2917,7 @@ class MainActivity : ComponentActivity() {
             return wrap
         }
 
-        // Top-Left Capsule: [Close] [Flip] [Grid] [Lock (swapped with Checkmark)]
+        // Top-Left Capsule: [Close] [Flip] [Grid] [Hide] [Lock]
         val lbCloseBtn = pillIconBtn(StudioIcons.Type.CLOSE, Color.WHITE, desc = L.t("back")) { _, _ ->
             if (isLightboxLocked) return@pillIconBtn
             restoreWindowDefaults()
@@ -2948,6 +2950,26 @@ class MainActivity : ComponentActivity() {
             wrap.background = if (on) UiTheme.round(this, Color.parseColor("#3338BDF8"), 14) else null
             showAppToast(overlay.gridModeLabel(), false)
         }
+
+        var lightboxControlsHidden = false
+        val hideBtn = FrameLayout(this).apply {
+            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 16, glassStroke)
+            minimumWidth = dp(52)
+            setPadding(dp(10), 0, dp(10), 0)
+            contentDescription = L.t("hide_btn")
+            isClickable = true
+            isFocusable = true
+        }
+        val hideTv = TextView(this).apply {
+            text = L.t("hide_btn")
+            textSize = 12f
+            UiTheme.applyDisplayFont(this, true)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+
         val lockBtn = FrameLayout(this).apply {
             contentDescription = "Lock"
             isClickable = true
@@ -2959,6 +2981,7 @@ class MainActivity : ComponentActivity() {
         topPill.addView(lbCloseBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
         topPill.addView(lbFlipBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
         topPill.addView(lbGridBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
+        topPill.addView(hideBtn, LinearLayout.LayoutParams(WRAP_CONTENT, dp(38)).apply { marginStart = dp(3); marginEnd = dp(3) })
         topPill.addView(lockBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
 
         val hintPill = LinearLayout(this).apply {
@@ -3092,28 +3115,7 @@ class MainActivity : ComponentActivity() {
             setOnTouchListener { _, _ -> true }
         }
 
-        // Hide Button (Text-only "Hide" / "Show" — no eye icon; hides all controls so only the sketch shows)
-        var lightboxControlsHidden = false
-        val hideBtn = FrameLayout(this).apply {
-            background = UiTheme.premiumSurface(this@MainActivity, glassFill, 24, glassStroke)
-            elevation = dp(10).toFloat()
-            minimumWidth = dp(62)
-            setPadding(dp(14), 0, dp(14), 0)
-            contentDescription = L.t("hide_btn")
-            isClickable = true
-            isFocusable = true
-        }
-        val hideTv = TextView(this).apply {
-            text = L.t("hide_btn")
-            textSize = 13f
-            UiTheme.applyDisplayFont(this, true)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        hideBtn.addView(hideTv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-
-        // Standalone Top-Right Special Checkmark Button (swapped into Lock's exact spot!)
+        // Standalone Top-Right Special Checkmark Button
         val doneBtn = buildSpecialCheckButton(sizeDp = 48, cornerDp = 24, iconDp = 24) {
             if (isLightboxLocked) return@buildSpecialCheckButton
             saveToGallery(activeBmp, L.t("art_prefix"))
@@ -3121,6 +3123,7 @@ class MainActivity : ComponentActivity() {
             billingAds.showRewardedOnComplete(this@MainActivity) { runOnUiThread { showFlow(Flow.CONGRATS) } }
         }
 
+        // Hide Button implementation (now inside topPill)
         fun setLightboxControlsVisible(show: Boolean) {
             lightboxControlsHidden = !show
             val vis = if (show) View.VISIBLE else View.GONE
@@ -3130,11 +3133,7 @@ class MainActivity : ComponentActivity() {
             doneBtn.visibility = vis
             overlay.setGuidesVisible(show)
             hideTv.text = if (show) L.t("hide_btn") else L.t("show_btn")
-            hideBtn.animate()
-                .translationX(if (show) 0f else dp(56).toFloat())
-                .alpha(if (show) 1f else 0.52f)
-                .setDuration(190)
-                .start()
+            hideBtn.animate().alpha(if (show) 1f else 0.52f).setDuration(190).start()
         }
 
         UiTheme.bounce(hideBtn) {
@@ -3208,28 +3207,32 @@ class MainActivity : ComponentActivity() {
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(hintPill, hintLp)
         root.addView(bottomCard, bottomLp)
-        root.addView(hideBtn, hideBtnLp)
-        root.addView(doneBtn, doneBtnLp)
+        root.addView(doneBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, safeTop() + dp(9), dp(14), 0)
+        })
         root.addView(touchBlocker, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         topPill.elevation = dp(16).toFloat()
-        root.addView(topPill, topPillLp)
+        root.addView(topPill, FrameLayout.LayoutParams(WRAP_CONTENT, dp(50), Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(12), safeTop() + dp(8), 0, 0)
+        })
         UiTheme.animatePageIn(topPill, -14, 240L)
-        UiTheme.animatePageIn(hideBtn, -14, 240L)
         UiTheme.animatePageIn(doneBtn, -14, 240L)
         UiTheme.animatePageIn(hintPill, -10, 280L)
         UiTheme.animatePageIn(bottomCard, 22, 260L)
 
         applyInsetsCallback = {
-            topPillLp.setMargins(dp(12), safeTop() + dp(8), 0, 0)
+            val topPillLp = FrameLayout.LayoutParams(WRAP_CONTENT, dp(50), Gravity.TOP or Gravity.START).apply {
+                setMargins(dp(12), safeTop() + dp(8), 0, 0)
+            }
             topPill.layoutParams = topPillLp
             hintLp.topMargin = safeTop() + dp(68)
             hintPill.layoutParams = hintLp
             bottomLp.setMargins(dp(14), 0, dp(14), safeBottom() + dp(10))
             bottomCard.layoutParams = bottomLp
-            hideBtnLp.setMargins(0, safeTop() + dp(9), dp(70), 0)
-            hideBtn.layoutParams = hideBtnLp
-            doneBtnLp.setMargins(0, safeTop() + dp(9), dp(14), 0)
-            doneBtn.layoutParams = doneBtnLp
+            val doneLp = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
+                setMargins(0, safeTop() + dp(9), dp(14), 0)
+            }
+            doneBtn.layoutParams = doneLp
         }
         ViewCompat.requestApplyInsets(root)
     }
