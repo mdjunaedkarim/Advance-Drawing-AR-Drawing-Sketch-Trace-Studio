@@ -19,6 +19,10 @@ class OverlayView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
+    init {
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
     private var bitmap: Bitmap? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val guideBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
