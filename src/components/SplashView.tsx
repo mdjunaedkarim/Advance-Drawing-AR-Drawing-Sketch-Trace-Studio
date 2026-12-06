@@ -11,14 +11,14 @@ export const SplashView: React.FC<SplashViewProps> = ({ t, onFinish }) => {
   useEffect(() => {
     const timer = window.setInterval(() => {
       setProgress((prev) => {
-        const next = Math.min(100, prev + 7);
+        const next = Math.min(100, prev + 25);
         if (next >= 100) {
           window.clearInterval(timer);
-          window.setTimeout(onFinish, 140);
+          window.setTimeout(onFinish, 60);
         }
         return next;
       });
-    }, 45);
+    }, 15);
     return () => window.clearInterval(timer);
   }, [onFinish]);
 

@@ -42,7 +42,7 @@ interface HomeTabProps {
 const CAT_PILLS: { id: 'ALL' | TopicCat; key: string; Icon: React.FC<{ className?: string }> }[] = [
   { id: 'ALL', key: 'cat_all', Icon: Layers },
   { id: 'ANIME', key: 'cat_anime', Icon: Tv },
-  { id: 'FRUITS', key: 'cat_fruits', Icon: Apple },
+  { id: 'FRUITS', key: 'cat_fruit', Icon: Apple },
   { id: 'CAR', key: 'cat_car', Icon: Car },
   { id: 'FOOD', key: 'cat_food', Icon: Utensils },
   { id: 'FLOWER', key: 'cat_flower', Icon: Flower2 },

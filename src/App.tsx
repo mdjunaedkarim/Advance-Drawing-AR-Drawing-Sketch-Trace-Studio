@@ -30,6 +30,7 @@ import { HomeTab } from './components/HomeTab';
 import { LanguagePage } from './components/LanguagePage';
 import { LightboxView } from './components/LightboxView';
 import { PrivacyPolicyPage } from './components/PrivacyPolicyPage';
+import { TermsPage } from './components/TermsPage';
 import { SettingsTab } from './components/SettingsTab';
 import { SourceModal } from './components/SourceModal';
 import { SplashView } from './components/SplashView';
@@ -306,6 +307,7 @@ export default function App() {
                 onToggleDarkMode={setDarkMode}
                 onOpenLanguagePage={() => setFlow('LANG')}
                 onOpenPrivacyPage={() => setFlow('PRIVACY')}
+                onOpenTermsPage={() => setFlow('TERMS')}
                 onShareApp={handleShareApp}
               />
             )}
@@ -335,6 +337,10 @@ export default function App() {
 
       {flow === 'PRIVACY' && (
         <PrivacyPolicyPage lang={lang} t={t} onBack={() => setFlow('MAIN')} />
+      )}
+
+      {flow === 'TERMS' && (
+        <TermsPage lang={lang} t={t} onBack={() => setFlow('MAIN')} />
       )}
 
       {flow === 'ANIME_CHARS' && (

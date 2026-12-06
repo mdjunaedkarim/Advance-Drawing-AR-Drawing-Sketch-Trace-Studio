@@ -17,7 +17,11 @@ const BAD_DOMAINS = [
 
 const BAD_WORDS = [
   'watermark', 'shutterstock', 'istock', 'getty', 'alamy',
-  'dreamstime', '123rf', 'depositphotos', 'stock photo', 'royalty free'
+  'dreamstime', '123rf', 'depositphotos', 'stock photo', 'royalty free',
+  'woman', 'man', 'girl', 'boy', 'person', 'people', 'holding', 'hands',
+  'model', 'portrait', 'room', 'living room', 'interior', 'mockup',
+  'frame', 'framed', 'wall', 'desk', 'plant', 'vase', 'table', 'home',
+  'scenoura', 'advertisement', 'logo'
 ];
 
 const SKETCH_WORDS = [
@@ -29,7 +33,9 @@ const SKETCH_WORDS = [
 
 const COLOR_PHOTO_WORDS = [
   'wallpaper', 'cosplay', 'figure', 'action figure', 'plush',
-  'toy', 'screenshot', 'episode', 'poster', '4k', 'hd wallpaper'
+  'toy', 'screenshot', 'episode', 'poster', '4k', 'hd wallpaper',
+  'color', 'colorful', 'colourful', 'painting', 'photo', 'photography',
+  'real', 'realistic', 'canvas print', 'wall art'
 ];
 
 function decodeHtmlEntities(input: string): string {

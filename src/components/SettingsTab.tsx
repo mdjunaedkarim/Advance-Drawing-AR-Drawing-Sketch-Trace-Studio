@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronRight, Globe, Moon, Share2, ShieldCheck, Sun } from 'lucide-react';
+import { ChevronRight, FileText, Globe, Moon, Share2, ShieldCheck, Sun } from 'lucide-react';
 import { LANGUAGES } from '../data/locales';
 
 interface SettingsTabProps {
@@ -9,6 +9,7 @@ interface SettingsTabProps {
   onToggleDarkMode: (dark: boolean) => void;
   onOpenLanguagePage: () => void;
   onOpenPrivacyPage: () => void;
+  onOpenTermsPage: () => void;
   onShareApp: () => void;
 }
 
@@ -19,6 +20,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onToggleDarkMode,
   onOpenLanguagePage,
   onOpenPrivacyPage,
+  onOpenTermsPage,
   onShareApp,
 }) => {
   const currentLang = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
@@ -108,6 +110,27 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </div>
                 <div className="text-[12px] text-[var(--studio-text-sub)] truncate">
                   {t('privacy_sub')}
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-[var(--studio-text-sub)] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenTermsPage}
+            className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--studio-surface-alt)]/50 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-[#7C3AED]/15 text-[#7C3AED] flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="font-display font-bold text-[14.5px] text-[var(--studio-text-main)]">
+                  Terms of Service
+                </div>
+                <div className="text-[12px] text-[var(--studio-text-sub)] truncate">
+                  Studio usage & user guidelines
                 </div>
               </div>
             </div>

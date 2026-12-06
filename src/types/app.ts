@@ -5,6 +5,7 @@ export type Flow =
   | 'MAIN'
   | 'LANG'
   | 'PRIVACY'
+  | 'TERMS'
   | 'ANIME_CHARS'
   | 'CHAR_GALLERY'
   | 'BROWSER'
